@@ -4,6 +4,7 @@ class FootballMotion {
     constructor(scene) {
         this.scene = scene;
         this.routes = new Map();
+        this.previews = new Map();
         this.epoch = 0;
         this.elapsed = 0;
     }
@@ -18,12 +19,13 @@ class FootballMotion {
         this.scene.tweens.killTweensOf(p);
         this.scene.stopBob(p);
         this.routes.delete(p);
+        if (this.previews.delete(p)) p._facePoint = null;
         p._vx = 0; p._vy = 0;
     }
     reset() {
         this.epoch++;
         this.scene._lineFormationReady = false;
-        if (this.scene.ball) this.scene.ball.placed = false;
+        this.clearPreviews();
         this.routes.clear(); this.live = null; this.pocket = null;
         this.players().forEach(p => {
             p._vx = 0; p._vy = 0; p._facePoint = null; p._blocking = false;
@@ -44,6 +46,52 @@ class FootballMotion {
         if (Math.abs(turn) > Math.PI / 8 + PLAYER_SPRITE.turnMargin)
             p._spr.dir = spriteDirIndex(heading);
     }
+    // During play selection defenders shuffle with their shoulders squared to
+    // the offense. Retarget from this frame's position and velocity, so a fast
+    // switch press never restarts the row at its previous formation.
+    preview(p, target) {
+        const to = this.point(target.x, target.y);
+        const old = this.previews.get(p);
+        if (old && old.to.x === to.x && old.to.y === to.y) return;
+        const distance = Math.hypot(to.x - p.x, to.y - p.y);
+        if (!old) {
+            this.own(p);
+            if (distance < .01) return;
+            this.face(p, {x:p.x + 100, y:p.y});
+        }
+        const duration = Math.max(.36, Math.min(1.25, .28 + distance / 165));
+        this.previews.set(p,{to, x:p.x, y:p.y, duration, elapsed:0,
+            vx:old?.dx || 0, vy:old?.dy || 0});
+    }
+
+    clearPreviews() {
+        for (const p of this.previews.keys()) p._facePoint = null;
+        this.previews.clear();
+    }
+
+    updatePreviews(dt) {
+        for (const [p,move] of this.previews) {
+            move.elapsed += dt;
+            const t = Math.min(1, move.elapsed / move.duration);
+            // Cubic Hermite with an initial velocity and a stationary end.
+            const weight = t*t*(3-2*t), carry = t*(1-t)*(1-t)*move.duration;
+            const slope = 6*t*(1-t)/move.duration, decay = (1-t)*(1-3*t);
+            const x = move.to.x - move.x, y = move.to.y - move.y;
+            const next = this.point(move.x + weight*x + carry*move.vx,
+                                    move.y + weight*y + carry*move.vy);
+            p.x = next.x; p.y = next.y;
+            move.dx = slope*x + decay*move.vx;
+            move.dy = slope*y + decay*move.vy;
+            if (t >= 1) {
+                // Finish just this defender's turn. Also reset the sprite's
+                // last position so the last stride cannot turn it away again.
+                this.scene.facePlayer(p, {x:p.x+100,y:p.y});
+                p._facePoint = null;
+                this.previews.delete(p);
+            }
+        }
+    }
+
     route(p, points, speed = 105, done) {
         this.own(p);
         p._facePoint = null;
@@ -263,6 +311,7 @@ class FootballMotion {
         if (this.scene.paused) return;
         const dt = Math.max(0, Math.min(delta, 50)) / 1000;
         this.elapsed += dt;
+        if (this.previews.size) this.updatePreviews(dt);
         for (const [p, route] of [...this.routes]) {
             const target = route.points[route.index];
             if (!target) { this.routes.delete(p); if (route.done) route.done(); continue; }

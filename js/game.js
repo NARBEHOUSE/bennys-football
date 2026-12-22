@@ -66,7 +66,7 @@ class GameScene extends Phaser.Scene {
                 const min = Math.floor(this.gs.timeRemaining / 60);
                 const sec = Math.floor(this.gs.timeRemaining % 60);
                 this.bigMessage('RESUMING GAME', 1800, () => {
-                    this.audio.speak(`Resuming. ${this.playerColor.name} ${this.gs.score.us}, ${this.oppColor.name} ${this.gs.score.them}. ${q}, ${min}:${sec.toString().padStart(2,'0')}.`, true);
+                    this.audio.speak(`Resuming. ${footballTeamName(this.playerColor.name)} ${this.gs.score.us}, ${footballTeamName(this.oppColor.name)} ${this.gs.score.them}. ${q}, ${min}:${sec.toString().padStart(2,'0')}.`, true);
                     this.time.delayedCall(2200, () => {
                         if (this.onDefense && this.opp) {
                             this.showPlayers(true);
@@ -83,7 +83,30 @@ class GameScene extends Phaser.Scene {
         }
 
         // Normal new game start.
-        this.bigMessage(`${this.playerColor.name} vs ${this.oppColor.name}`, 1500, () => this.coinToss());
+        this.showMatchup();
+    }
+
+    showMatchup() {
+        // Keep the same skippable 1.5 second introduction and coin toss.
+        const banner = this.add.container(W / 2, H / 2).setDepth(29).setScrollFactor(0);
+        const panel = this.add.graphics();
+        panel.fillStyle(0x061832, .98).fillRoundedRect(-300, -133, 600, 266, 22);
+        panel.lineStyle(3, 0x99dfff).strokeRoundedRect(-300, -133, 600, 266, 22);
+        panel.lineStyle(2, 0x6282a2).lineBetween(-270, 0, 270, 0);
+        banner.add(panel);
+        for (const [team,y] of [[this.playerColor,-64], [this.oppColor,64]]) {
+            panel.fillStyle(team.hex,1).fillRoundedRect(-287, y-44, 10, 88, 5);
+            const helmet = addHelmetSprite(this,team.name,-207,y,88);
+            const label = this.add.text(69,y,footballClub(team.name).toUpperCase(),{
+                fontFamily:'Arial Black',fontSize:'44px',fontStyle:'italic',color:'#ffffff'
+            }).setOrigin(.5);
+            label.setScale(Math.min(1,397/label.width));
+            banner.add([helmet,label]);
+        }
+        banner.add(this.add.text(0,0,' VS ',{
+            fontFamily:'Arial Black',fontSize:'23px',color:'#ffe066',backgroundColor:'#061832'
+        }).setOrigin(.5));
+        this.bigMessage('',1500,()=>{banner.destroy();this.coinToss();});
     }
 
     // ─── Coin toss & kickoff ───────────────────────────────────────────────────
@@ -96,11 +119,11 @@ class GameScene extends Phaser.Scene {
             this.flipCoin(result, () => {
                 this.audio.speak(`The coin is ${result}.`);
                 if (playerWins) {
-                    this.audio.speak(`${this.playerColor.name} receives.`);
-                    this.bigMessage(`${this.playerColor.name} RECEIVE`, 1300, () => this.kickoff('us'));
+                    this.audio.speak(`${footballTeamName(this.playerColor.name)} receive.`);
+                    this.bigMessage(`${footballMascot(this.playerColor.name)} RECEIVE`, 1300, () => this.kickoff('us'));
                 } else {
-                    this.audio.speak(`${this.oppColor.name} receives.`);
-                    this.bigMessage(`${this.oppColor.name} RECEIVE`, 1300, () => this.kickoff('them'));
+                    this.audio.speak(`${footballTeamName(this.oppColor.name)} receive.`);
+                    this.bigMessage(`${footballMascot(this.oppColor.name)} RECEIVE`, 1300, () => this.kickoff('them'));
                 }
             });
         });
@@ -387,16 +410,7 @@ class GameScene extends Phaser.Scene {
     // ─── Field rendering (adapted from the original) ───────────────────────────
     drawField() {
         const g = this.fieldGfx, F = FIELD;
-        g.fillStyle(0x0a1408); g.fillRect(0, 0, W, H);
-        const stripes = 10, stripeW = F.PLAY_W / stripes;
-        for (let i = 0; i < stripes; i++) {
-            g.fillStyle(i % 2 === 0 ? 0x2e7d32 : 0x276b2c);
-            g.fillRect(F.GOAL_L + i * stripeW, F.TOP, stripeW, F.HEIGHT);
-        }
-        // End zones: left = our defended goal (player colour), right = scoring (opp colour)
-        g.fillStyle(this.playerColor.hex, 0.9); g.fillRect(F.LEFT, F.TOP, F.END_ZONE, F.HEIGHT);
-        g.fillStyle(this.oppColor.hex, 0.9); g.fillRect(F.GOAL_R, F.TOP, F.END_ZONE, F.HEIGHT);
-
+        drawFootballStadium(this);
         g.lineStyle(1, 0xffffff, 0.28);
         for (let yd = 5; yd < 100; yd += 5) g.lineBetween(ydToX(yd), F.TOP, ydToX(yd), F.BOTTOM);
         g.lineStyle(2, 0xffffff, 0.5);
@@ -431,8 +445,8 @@ class GameScene extends Phaser.Scene {
             this.add.text(x, F.TOP + 16, String(num), { fontSize: '12px', fontFamily: 'Arial Black', color: '#ffffff' }).setOrigin(0.5).setDepth(0.5).setAlpha(0.5);
             this.add.text(x, F.BOTTOM - 16, String(num), { fontSize: '12px', fontFamily: 'Arial Black', color: '#ffffff' }).setOrigin(0.5).setDepth(0.5).setAlpha(0.5);
         });
-        this.add.text(F.LEFT + F.END_ZONE / 2, F.MID_Y, this.playerColor.name, { fontSize: '15px', fontFamily: 'Arial Black', color: '#ffffff' }).setOrigin(0.5).setAngle(-90).setDepth(0.5).setAlpha(0.85);
-        this.add.text(F.GOAL_R + F.END_ZONE / 2, F.MID_Y, this.oppColor.name, { fontSize: '15px', fontFamily: 'Arial Black', color: '#ffffff' }).setOrigin(0.5).setAngle(90).setDepth(0.5).setAlpha(0.85);
+        this.add.text(F.LEFT + F.END_ZONE / 2, F.MID_Y - 12, footballMascot(this.playerColor.name), { fontSize: '14px', fontFamily: 'Arial Black', color: '#ffffff', stroke:'#071420', strokeThickness:2 }).setOrigin(0.5).setAngle(-90).setDepth(0.5).setAlpha(0.85);
+        this.add.text(F.GOAL_R + F.END_ZONE / 2, F.MID_Y - 12, footballMascot(this.oppColor.name), { fontSize: '14px', fontFamily: 'Arial Black', color: '#ffffff', stroke:'#071420', strokeThickness:2 }).setOrigin(0.5).setAngle(90).setDepth(0.5).setAlpha(0.85);
     }
 
 
@@ -732,9 +746,9 @@ class GameScene extends Phaser.Scene {
                 // into their hand; everyone else from the empty-handed one.
                 const carrying = this.ball && this.ball.carrier === p;
                 const preSnap = this._lineFormationReady && !s.moving && !carrying
-                    && ['playcall', 'defcall', 'transition', 'message', 'fgaim', 'fgcharge'].includes(this.phase);
+                    && ['playcall', 'defcall', 'transition', 'message'].includes(this.phase);
                 const stance = preSnap && (p.role === 'DL' ? P.anims.stance_dl
-                    : ['OL','TE','LS'].includes(p.role) ? P.anims.stance_ol : null);
+                    : p.role === 'OL' || p.role === 'TE' ? P.anims.stance_ol : null);
                 clip = p._blocking && !carrying ? P.anims.block : s.moving ? (carrying ? P.anims.run_carry : RUN)
                     : stance || (carrying ? P.anims.idle_carry : P.anims.idle);
                 const phase = p._blocking ? (s.blockPhase = (s.blockPhase || 0) + dt * P.anims.block.fps)
@@ -764,7 +778,7 @@ class GameScene extends Phaser.Scene {
         });
     }
 
-    // Play a one-shot action or held pose. Safe to call for disc players
+    // Play a one-shot action clip on a player. Safe to call for disc players
     // and for any name the bake did not produce — both are simply ignored, so
     // callers never have to check which rendering mode is active.
     //
@@ -777,7 +791,7 @@ class GameScene extends Phaser.Scene {
         const s = p && p._spr;
         if (!s) return;
         const clip = PLAYER_SPRITE.anims[name];
-        if (!clip || (clip.loop && !clip.hold)) return;
+        if (!clip || clip.loop) return;
         if (face && (face.x !== p.x || face.y !== p.y)) {
             s.dir = spriteDirIndex(Math.atan2(face.y - p.y, face.x - p.x));
         }
@@ -953,93 +967,24 @@ class GameScene extends Phaser.Scene {
 
     // Approach the ball, plant, and launch only when the boot reaches contact.
     // Shared by both teams, field goals, extra points, punts and kickoffs.
-    _kickFrom(p, spot, target, onStrike, clipName = 'kick') {
+    _kickFrom(p, spot, target, onStrike) {
         this.ball.carrier = null;
         this.ball.visible = true;
         this.ball.x = spot.x; this.ball.y = spot.y;
         const direction = target.x >= spot.x ? 1 : -1;
-        const clip = PLAYER_SPRITE.anims[clipName];
-        const contact = clip.contactOffsets && p._spr
-            ? clip.contactOffsets[direction > 0 ? 6 : 2] : { x: direction * 12, y: 0 };
         this.tweens.killTweensOf(p);
         this.stopBob(p);
-        const approachX = spot.x - contact.x, approachY = spot.y - contact.y;
-        const duration = this._capJogDur(p, approachX, approachY, clipName === 'placekick' ? 320 : 200);
-        this.jog(p, approachX, approachY, duration, 'Sine.easeOut', () => {
-            this.playPlayerAction(p, clipName, clipName === 'placekick' ? { x: target.x, y: p.y } : target);
+        const approachX = spot.x - direction * 12;
+        const duration = this._capJogDur(p, approachX, spot.y, 200);
+        this.jog(p, approachX, spot.y, duration, 'Sine.easeOut', () => {
+            this.playPlayerAction(p, 'kick', target);
+            const clip = PLAYER_SPRITE.anims.kick;
             const delay = p._spr ? clip.strikeFrame / clip.fps * 1000 : 0;
             this.time.delayedCall(delay, () => {
-                this.ball.placed = false;
                 this.audio.play('kick');
                 onStrike();
             });
         });
-    }
-
-    _placeKickSpot(yard, dir) {
-        return this._motion().point(ydToX(yard) - dir * 49, FIELD.MID_Y);
-    }
-
-    _setupPlaceKick(us, yard, then) {
-        const dir = us ? 1 : -1, los = ydToX(yard), y = FIELD.MID_Y;
-        const attack = us ? this.offense : this.defense, defend = us ? this.defense : this.offense;
-        const spot = this._placeKickSpot(yard, dir);
-        const positions = [
-            { x: spot.x + dir * 12, y: y - 8 }, // holder, behind the ball so the kicking leg stays visible
-            { x: spot.x - dir * 42, y: y - 23 }, // kicker's angled approach
-            { x: los - dir * 8, y: y - 65 },
-            { x: los - dir * 8, y: y - 30 },
-            { x: los - dir * 8, y: y + 45 },
-            { x: los - dir * 4, y }             // long snapper
-        ].map(p => this._motion().point(p.x, p.y));
-        const rush = [-65,-30,0,45,-110,110].map((dy,i) =>
-            this._motion().point(los + dir * (i < 4 ? 17 : 38), y + dy));
-        ['H','K','OL','OL','OL','LS'].forEach((role,i) => this._setPlayerLabel(attack[i],role));
-        ['DL','DL','DL','DL','LB','LB'].forEach((role,i) => this._setPlayerLabel(defend[i],role));
-        this.ball.carrier = null; this.ball.visible = false;
-        this._resetFormation(us ? positions : rush, us ? rush : positions, 600, () => {
-            this._placeKick = { us, yard, dir, spot, attack, defend, holder: attack[0], kicker: attack[1],
-                snapper: attack[5], epoch: this._motion().epoch };
-            this.playPlayerAction(attack[0], 'holder', spot);
-            this.facePlayer(attack[1], spot);
-            this.ball.x = attack[5].x; this.ball.y = attack[5].y + 4;
-            this.ball.carrier = null; this.ball.visible = true; this.ball.placed = false;
-            then();
-        });
-    }
-
-    _runPlaceKick(us, yard, target, onStrike) {
-        const perform = () => {
-            const set = this._placeKick, motion = this._motion();
-            this._lineFormationReady = false;
-            this.ball.carrier = null; this.ball.visible = true;
-            this.audio.play('snap');
-            const snap = { t: 0 }, from = { x: set.snapper.x, y: set.snapper.y + 4 };
-            this.tweens.add({ targets: snap, t: 1, duration: 320, ease: 'Linear',
-                onUpdate: () => {
-                    this.ball.x = from.x + (set.spot.x - from.x) * snap.t;
-                    this.ball.y = from.y + (set.spot.y - from.y) * snap.t - Math.sin(snap.t * Math.PI) * 10;
-                },
-                onComplete: () => {
-                    this.ball.x = set.spot.x; this.ball.y = set.spot.y; this.ball.placed = true;
-                    // The protection meets the rush in front of the holder.
-                    set.attack.slice(2).forEach((p,i) => {
-                        const d = set.defend[[0,1,3,2][i]];
-                        motion.route(p, [{ x: p.x + set.dir * 7, y: p.y }], 40, () => { p._blocking = true; });
-                        motion.route(d, [{ x: p.x + set.dir * 26, y: p.y }], 48, () => {
-                            d._blocking = true; motion.face(d,p);
-                        });
-                    });
-                    motion.after(120, () => this._kickFrom(set.kicker, set.spot, target, () => {
-                        set.struck = true;
-                        onStrike();
-                    }, 'placekick'));
-                }
-            });
-        };
-        const set = this._placeKick;
-        if (set && set.us === us && set.yard === yard && set.epoch === this._motion().epoch && !set.struck) perform();
-        else this._setupPlaceKick(us, yard, perform);
     }
 
     // Hard reset of every action clip, for an instant snap into formation at a
@@ -1194,17 +1139,10 @@ class GameScene extends Phaser.Scene {
             ]
         };
         const pos = formations[playId] || formations.BALANCED;
-        // Facing otherwise only comes from the direction of that jog, which
-        // points wherever the new alignment happens to pull each defender —
-        // not at the offense. Hooking the jog's own onComplete (rather than a
-        // delayedCall guessing at the tween's duration) means this fires
-        // exactly when each player actually lands, however many are still
-        // moving if the player scans to another option first.
-        const faceUp = () => this._faceAcrossFormation(this.offense, this.defense);
-        this.offense.forEach((p, i) => {
-            if (!pos[i]) return;
-            this.tweens.killTweensOf(p); this.stopBob(p);
-            this.jog(p, pos[i].x, pos[i].y, 420, 'Sine.easeOut', faceUp);
+        const motion = this._motion();
+        this.offense.forEach((p,i) => {
+            if (i===5 && this.opp.down>=4 && this.opp.yard>=45) return; // Punt returner has a separate route.
+            if (pos[i]) motion.preview(p, pos[i]);
         });
     }
 
@@ -1289,13 +1227,31 @@ class GameScene extends Phaser.Scene {
 
     // ─── HUD ───────────────────────────────────────────────────────────────────
     createHUD() {
+        // Anchor the score strip to the viewport during camera moves.
+        const strip = this.add.container(0,0).setDepth(10).setScrollFactor(0);
+        const pin = () => {
+            const k = 1 / this.cameras.main.zoom;
+            strip.setScale(k).setPosition(W*(1-k)/2,H*(1-k)/2);
+        };
+        this.events.on('prerender',pin);
+        this.events.once('shutdown',()=>this.events.off('prerender',pin));
         this.hudGfx = this.add.graphics().setDepth(9).setScrollFactor(0);
-        this.quarterTxt = this.add.text(150, 24, '', { fontSize: '18px', fontFamily: 'Arial Black', color: '#fff', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(10).setScrollFactor(0);
+        this.quarterTxt = this.add.text(105, 30, '', { fontSize: '22px', fontFamily: 'Arial Black', color: '#fff', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(10).setScrollFactor(0);
         this.scoreUsTxt   = this.add.text(470, 30, '0', { fontSize: '44px', fontFamily: 'Arial Black', color: '#ffffff', stroke: '#000', strokeThickness: 5 }).setOrigin(1, 0.5).setDepth(10).setScrollFactor(0);
+        for (const [x,team,align] of [[369,this.playerColor,'right'],[631,this.oppColor,'left']]) {
+            const club = footballMascot(team.name).toUpperCase();
+            const label=this.add.text(x,30,club,{fontSize:'19px',fontFamily:'Arial',fontStyle:'bold',align,
+                color:'#ffffff',stroke:'#000',strokeThickness:2}).setOrigin(align==='right'?1:0,0.5).setDepth(10).setScrollFactor(0);
+            label.setScale(Math.min(1,119/label.width));
+            const helmet=addHelmetSprite(this,team.name,align==='right'?221:779,30,35,{flipX:align==='left'});
+            strip.add([helmet,label]);
+        }
         this.scoreDashTxt = this.add.text(500, 30, '-', { fontSize: '44px', fontFamily: 'Arial Black', color: '#aaaaaa', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5, 0.5).setDepth(10).setScrollFactor(0);
         this.scoreThmTxt  = this.add.text(530, 30, '0', { fontSize: '44px', fontFamily: 'Arial Black', color: '#ffffff', stroke: '#000', strokeThickness: 5 }).setOrigin(0, 0.5).setDepth(10).setScrollFactor(0);
-        this.downTxt = this.add.text(W - 150, 18, '', { fontSize: '18px', fontFamily: 'Arial Black', color: '#fff', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(10).setScrollFactor(0);
-        this.posTxt = this.add.text(W - 150, 40, '', { fontSize: '13px', fontFamily: 'Arial', color: '#aaffaa', stroke: '#000', strokeThickness: 2 }).setOrigin(0.5).setDepth(10).setScrollFactor(0);
+        this.downTxt = this.add.text(W - 102, 18, '', { fontSize: '18px', fontFamily: 'Arial Black', color: '#fff', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(10).setScrollFactor(0);
+        this.posTxt = this.add.text(W - 102, 40, '', { fontSize: '13px', fontFamily: 'Arial', color: '#a4eaff', stroke: '#000', strokeThickness: 2 }).setOrigin(0.5).setDepth(10).setScrollFactor(0);
+        strip.addAt(this.hudGfx,0);
+        strip.add([this.quarterTxt,this.scoreUsTxt,this.scoreThmTxt,this.scoreDashTxt,this.downTxt,this.posTxt]);
         this.msgTxt = this.add.text(W / 2, H / 2 - 40, '', { fontSize: '42px', fontFamily: 'Arial Black', color: '#FFD700', stroke: '#000', strokeThickness: 6 }).setOrigin(0.5).setDepth(30).setAlpha(0).setScrollFactor(0);
         // Sub-text sits just below the HUD bar (line at y=60) so it never blocks the field.
         this.subTxt = this.add.text(W / 2, 72, '', { fontSize: '18px', fontFamily: 'Arial Black', color: '#ffffff', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(30).setAlpha(0).setScrollFactor(0);
@@ -1322,9 +1278,14 @@ class GameScene extends Phaser.Scene {
 
         const g = this.hudGfx;
         g.clear();
-        // Top status bar spanning the full width.
-        g.fillStyle(0x0a1408, 0.82); g.fillRect(0, 0, W, 60);
-        g.lineStyle(2, 0xffd700, 0.45); g.lineBetween(0, 60, W, 60);
+        g.fillStyle(0x05152d,1).fillRect(0,0,W,60);
+        g.fillStyle(0x1b3962).fillRect(0,59,W,3);
+        g.fillStyle(0x74e2ff).fillRect(0,59,W,1);
+        for (const [x,team] of [[188,this.playerColor],[610,this.oppColor]]) {
+            g.fillStyle(0x182f51).fillRoundedRect(x,5,202,50,10);
+            g.fillStyle(team.hex,.48).fillRoundedRect(x,5,202,50,10);
+            g.fillStyle(team.light,1).fillRoundedRect(x+9,52,184,3,1);
+        }
     }
 
     // ─── Drive / down management ───────────────────────────────────────────────
@@ -1385,8 +1346,10 @@ class GameScene extends Phaser.Scene {
 
         // Dark panel strip beneath the field so the play bar reads clearly.
         this.playPanel = this.add.graphics().setDepth(40).setScrollFactor(0);
-        this.playPanel.fillStyle(0x06100a, 0.94); this.playPanel.fillRect(0, 504, W, H - 504);
-        this.playPanel.lineStyle(2, 0xffd700, 0.5); this.playPanel.lineBetween(0, 504, W, 504);
+        this.playPanel.fillStyle(0x061931, .98); this.playPanel.fillRect(0, 504, W, H - 504);
+        this.playPanel.lineStyle(2, 0x83dfff, .8); this.playPanel.lineBetween(0, 504, W, 504);
+        this.playPanel.fillStyle(0x40bbff,1);
+        for(const x of [330,620]) this.playPanel.fillRect(x,519,50,3);
         this.playLabel = this.add.text(W / 2, 520, 'CALL YOUR PLAY', {
             fontSize: '15px', fontFamily: 'Arial Black', color: '#ffd700', stroke: '#000', strokeThickness: 2
         }).setOrigin(0.5).setDepth(42).setScrollFactor(0);
@@ -1566,7 +1529,7 @@ class GameScene extends Phaser.Scene {
         if (this.playPanel) { this.playPanel.destroy(); this.playPanel = null; }
         if (this.playDiagram) { this.playDiagram.destroy(); this.playDiagram = null; }
         const play = PLAYS[playId];
-        if (play.kind !== 'fg') this.audio.play('snap');
+        this.audio.play('snap');
         if (play.kind === 'run') this.execRun(play);
         else if (play.kind === 'pass') this.startPass(play);
         else if (play.kind === 'fg') this.execFieldGoal();
@@ -2120,8 +2083,10 @@ class GameScene extends Phaser.Scene {
             { label: 'Go for 2 Points  (+2)',  value: '2pt',  hint: 'run or pass from the 2-yard line' }
         ];
         this.playPanel = this.add.graphics().setDepth(40).setScrollFactor(0);
-        this.playPanel.fillStyle(0x06100a, 0.94); this.playPanel.fillRect(0, 504, W, H - 504);
-        this.playPanel.lineStyle(2, 0xffd700, 0.5); this.playPanel.lineBetween(0, 504, W, 504);
+        this.playPanel.fillStyle(0x061931, .98); this.playPanel.fillRect(0, 504, W, H - 504);
+        this.playPanel.lineStyle(2, 0x83dfff, .8); this.playPanel.lineBetween(0, 504, W, 504);
+        this.playPanel.fillStyle(0x40bbff,1);
+        for(const x of [330,620]) this.playPanel.fillRect(x,519,50,3);
         this.playLabel = this.add.text(W / 2, 520, 'AFTER TOUCHDOWN', {
             fontSize: '15px', fontFamily: 'Arial', fontStyle: 'bold', color: '#ffd700'
         }).setOrigin(0.5).setDepth(42).setScrollFactor(0);
@@ -2170,8 +2135,10 @@ class GameScene extends Phaser.Scene {
                 { label: 'Pass',      value: 'SHORT_PASS',  hint: 'quick throw to a receiver' }
             ];
             this.playPanel = this.add.graphics().setDepth(40).setScrollFactor(0);
-            this.playPanel.fillStyle(0x06100a, 0.94); this.playPanel.fillRect(0, 504, W, H - 504);
-            this.playPanel.lineStyle(2, 0xffd700, 0.5); this.playPanel.lineBetween(0, 504, W, 504);
+            this.playPanel.fillStyle(0x061931, .98); this.playPanel.fillRect(0, 504, W, H - 504);
+            this.playPanel.lineStyle(2, 0x83dfff, .8); this.playPanel.lineBetween(0, 504, W, 504);
+        this.playPanel.fillStyle(0x40bbff,1);
+        for(const x of [330,620]) this.playPanel.fillRect(x,519,50,3);
             this.playLabel = this.add.text(W / 2, 520, 'GO FOR 2', {
                 fontSize: '15px', fontFamily: 'Arial', fontStyle: 'bold', color: '#ffd700'
             }).setOrigin(0.5).setDepth(42).setScrollFactor(0);
@@ -2191,17 +2158,13 @@ class GameScene extends Phaser.Scene {
     beginExtraPoint() {
         this.isPAT = true;
         this.showPlayers(true);
+        this.repositionFormation(85);
         this.gs.ballPosition = 85;
         this.updateHUD();
         this.beginFgAim();
     }
 
     beginFgAim() {
-        this.phase = 'transition';
-        this._setupPlaceKick(true, this.gs.ballPosition, () => this._beginFgAimReady());
-    }
-
-    _beginFgAimReady() {
         this.phase = 'fgaim';
         this._aimHeld = false;
         if (this.isPAT) {
@@ -2221,7 +2184,7 @@ class GameScene extends Phaser.Scene {
         // Zoom to show both the kicker AND the goal posts in frame.
         // Pan to the midpoint between ball and uprights; zoom just enough to
         // make the posts readable without pushing the kicker off-screen.
-        const _fgBallX = this._placeKickSpot(this.gs.ballPosition, 1).x;
+        const _fgBallX = ydToX(this.gs.ballPosition);
         const _fgGoalX = FIELD.GOAL_R + 30;
         const _fgMidX = (_fgBallX + _fgGoalX) / 2;
         const _fgZoom = this.isPAT ? 1.25 : 1.15;
@@ -2300,7 +2263,8 @@ class GameScene extends Phaser.Scene {
         const onTarget = Math.abs(aim) <= this.aimWindow;
         const made = enough && onTarget;
 
-        const start = this._placeKickSpot(this.gs.ballPosition, 1);
+        const start = { x: ydToX(this.gs.ballPosition), y: FIELD.MID_Y };
+        this.ball.visible = true; this.ball.carrier = null; this.ball.x = start.x; this.ball.y = start.y;
         const goalX = FIELD.GOAL_R + 30;
         const reach = Phaser.Math.Clamp(power / ideal, 0.4, 1.12);
         const endX = enough ? goalX : start.x + (goalX - start.x) * reach;
@@ -2308,7 +2272,7 @@ class GameScene extends Phaser.Scene {
         const endY = FIELD.MID_Y + aim * 60 + (onTarget ? 0 : (aim >= 0 ? 55 : -55));
         const peak = 70 + this.fgDist * 1.4;
 
-        this._runPlaceKick(true, this.gs.ballPosition, { x: goalX, y: endY }, () => {
+        this._kickFrom(this.offense[0], start, { x: goalX, y: endY }, () => {
             this.tweens.add({
                 targets: start, x: endX, y: endY, duration: 880, ease: 'Quad.easeOut',
                 onUpdate: (tw) => {
@@ -2349,7 +2313,7 @@ class GameScene extends Phaser.Scene {
     // sweeping aim indicator.
     drawFgAim() {
         const m = this.markerGfx;
-        const kx = this._placeKickSpot(this.gs.ballPosition, 1).x, ky = FIELD.MID_Y;
+        const kx = ydToX(this.gs.ballPosition), ky = FIELD.MID_Y;
         const goalX = FIELD.GOAL_R;
         const spread = 150;
         // Cone fan from the kick spot toward the goal.
@@ -2538,10 +2502,10 @@ class GameScene extends Phaser.Scene {
     // know the standing after a score. e.g. "Blue leads 10 to 7" or "Tied 7 each".
     _speakScore() {
         const us = this.gs.score.us, them = this.gs.score.them;
-        const uName = this.playerColor.name, tName = this.oppColor.name;
+        const uName = footballTeamName(this.playerColor.name), tName = footballTeamName(this.oppColor.name);
         let line;
-        if (us > them)        line = `${uName} leads ${us} to ${them}.`;
-        else if (them > us)   line = `${tName} leads ${them} to ${us}.`;
+        if (us > them)        line = `${uName} lead ${us} to ${them}.`;
+        else if (them > us)   line = `${tName} lead ${them} to ${us}.`;
         else                  line = `Tied ${us} each.`;
         this.audio.speak(line, true);
     }
@@ -2580,7 +2544,7 @@ class GameScene extends Phaser.Scene {
             // Pause after the message so any preceding TTS (punt, FG, turnover, etc.) can finish.
             this.phase = 'transition';
             this.repositionDefense(this.opp.yard, () =>
-                this.bigMessage(`${this.oppColor.name} BALL`, 1400, () => this.showDefPlayCall()));
+                this.bigMessage(`${footballMascot(this.oppColor.name)} BALL`, 1400, () => this.showDefPlayCall()));
         }
     }
 
@@ -2637,14 +2601,16 @@ class GameScene extends Phaser.Scene {
             { label: 'Pause', value: 'PAUSE' }
         ];
         this.playPanel = this.add.graphics().setDepth(40).setScrollFactor(0);
-        this.playPanel.fillStyle(0x06100a, 0.94); this.playPanel.fillRect(0, 504, W, H - 504);
-        this.playPanel.lineStyle(2, 0xffd700, 0.5); this.playPanel.lineBetween(0, 504, W, 504);
+        this.playPanel.fillStyle(0x061931, .98); this.playPanel.fillRect(0, 504, W, H - 504);
+        this.playPanel.lineStyle(2, 0x83dfff, .8); this.playPanel.lineBetween(0, 504, W, 504);
+        this.playPanel.fillStyle(0x40bbff,1);
+        for(const x of [330,620]) this.playPanel.fillRect(x,519,50,3);
         this.playLabel = this.add.text(W / 2, 520, 'CHOOSE YOUR DEFENSE', {
             fontSize: '15px', fontFamily: 'Arial', fontStyle: 'bold', color: '#ffd700'
         }).setOrigin(0.5).setDepth(42).setScrollFactor(0);
 
         const oppToGo = this.opp.toGo <= 0 ? 'goal' : this.opp.toGo + ' to go';
-        this.audio.speak(`${this.oppColor.name}. ${this._ordinal(this.opp.down)} and ${oppToGo}.`);
+        this.audio.speak(`${footballTeamName(this.oppColor.name)}. ${this._ordinal(this.opp.down)} and ${oppToGo}.`);
         const itemW = Math.min(154, Math.floor((W - 40) / opts.length) - 6);
         this.playMenu = new ScanList(this, {
             x: W / 2, y: 562, options: opts, audio: this.audio,
@@ -2660,26 +2626,24 @@ class GameScene extends Phaser.Scene {
         const defPlayValues = opts.map(o => o.value);
         this.playDiagram = new PlayDiagram(this, defPlayValues);
         const dmenu = this.playMenu, ddiag = this.playDiagram;
-        const dOrigAnnounce = dmenu._announceCurrent.bind(dmenu);
-        dmenu._announceCurrent = (initial) => {
-            dOrigAnnounce(initial);
-            if (dmenu.index >= 0) {
-                const lbl = dmenu.labels[dmenu.index];
-                ddiag.show(dmenu.index, lbl ? lbl._cx : W / 2);
-                // Shift defenders into the formation for the highlighted play so
-                // the player can see the alignment change as they scan.
-                const hov = opts[dmenu.index];
-                if (hov && hov.value !== 'PAUSE') this._previewDefFormation(hov.value);
-            } else { ddiag.hide(); }
-        };
-        const dOrigDraw = dmenu._draw.bind(dmenu);
+        // All input methods draw the highlighted choice. The speech hook is
+        // pointer-specific and can also run multiple times for the same play.
+        const draw = dmenu._draw.bind(dmenu);
+        let previewed;
         dmenu._draw = () => {
-            dOrigDraw();
-            if (dmenu.index >= 0) {
-                const lbl = dmenu.labels[dmenu.index];
-                ddiag.show(dmenu.index, lbl ? lbl._cx : W / 2);
-            } else { ddiag.hide(); }
+            draw();
+            const choice = opts[dmenu.index];
+            if (!choice || choice.value === 'PAUSE' || this.paused) {
+                ddiag.hide();
+                return;
+            }
+            ddiag.show(dmenu.index, dmenu.labels[dmenu.index]?._cx ?? W/2);
+            if (previewed !== choice.value) {
+                previewed = choice.value;
+                this._previewDefFormation(previewed);
+            }
         };
+        dmenu._draw();
 
         // On 4th down when a punt is realistic (opp is beyond midfield), our
         // deepest back drifts to punt-return depth as a standard safety measure.
@@ -2716,22 +2680,23 @@ class GameScene extends Phaser.Scene {
 
     onDefChosen(defId) {
         if (defId === 'PAUSE') { this.togglePause(); return; }
+        this._motion().clearPreviews();
         // Reset all spacebar state so a held-space that committed this play
         // doesn't keep the backTimer running into the next play-call menu.
         if (this.scanInput) this.scanInput._clearSpaceState();
         if (this.playMenu) { this.playMenu.destroy(); this.playMenu = null; }
         if (this.playLabel) { this.playLabel.destroy(); this.playLabel = null; }
         if (this.playPanel) { this.playPanel.destroy(); this.playPanel = null; }
-        if (this.playDiagram) { this.playDiagram.destroy(); this.playDiagram = null; }
+        this.playDiagram?.hide();
+        this.audio.play('snap');
 
         // On 4th down the opponent's coach decides whether to kick instead of run a play.
         if (this.opp.down >= 4) {
             const shortYardage = this.opp.toGo <= 4;  // close enough to go for it
             if (this.opp.yard <= 38) { this.oppKickFG(); return; }       // in range → field goal
-            if (!shortYardage && this.opp.yard >= 55) { this.audio.play('snap'); this.oppPunt(); return; }  // deep & not short yardage → punt
+            if (!shortYardage && this.opp.yard >= 55) { this.oppPunt(); return; }  // deep & not short yardage → punt
             // short yardage or 39-54 yard range → go for it (fall through and run a play)
         }
-        this.audio.play('snap');
         this.resolveOppPlay(DEF_PLAYS[defId]);
     }
 
@@ -2768,7 +2733,7 @@ class GameScene extends Phaser.Scene {
                 rb.x, rb.y, endX, false,
                 () => {
                     this.gs.score.them += 6; this.updateHUD();
-                    this.bigMessage(`MIRACLE RUN! ${this.oppColor.name} TOUCHDOWN!`, 2000,
+                    this.bigMessage(`MIRACLE RUN! ${footballMascot(this.oppColor.name)} TOUCHDOWN!`, 2000,
                         () => this.oppAfterTouchdown());
                 }
             ));
@@ -2957,7 +2922,7 @@ class GameScene extends Phaser.Scene {
         else if (type === 'incomplete') sub = 'Incomplete';
         else if (yards < 0) sub = `Loss of ${-yards}`;
         else if (yards === 0) sub = 'No gain';
-        else sub = `${this.oppColor.name} gains ${yards}`;
+        else sub = `${footballMascot(this.oppColor.name)} gain ${yards}`;
 
         // Opponent touchdown?
         if (o.yard >= 100 && type !== 'incomplete') {
@@ -2969,7 +2934,7 @@ class GameScene extends Phaser.Scene {
             this.gs.score.them += 6; this.updateHUD();
             this._doTDCelebration(this.ball.carrier);
             this.audio.play('touchdown');
-            this.bigMessage(`${this.oppColor.name} TOUCHDOWN`, 1800, () => this.oppAfterTouchdown());
+            this.bigMessage(`${footballMascot(this.oppColor.name)} TOUCHDOWN`, 1800, () => this.oppAfterTouchdown());
             return;
         }
 
@@ -2979,7 +2944,7 @@ class GameScene extends Phaser.Scene {
             o.fdTarget = Math.max(o.yard - 10, 0);
             o.toGo = o.yard - o.fdTarget;
             this.updateHUD();
-            this.flashSub(`${sub}. ${this.oppColor.name} first down.`);
+            this.flashSub(`${sub}. ${footballMascot(this.oppColor.name)} first down.`);
             this.audio.speak(`${sub}! First down!`, true);
             this.resetDefenseSnap(() => this.checkClockThen(() => this.showDefPlayCall()));
             return;
@@ -3010,21 +2975,21 @@ class GameScene extends Phaser.Scene {
 
     oppKickFG() {
         this.phase = 'oppanim';
-        const start = this._placeKickSpot(this.opp.yard, -1);
+        const start = { x: ydToX(this.opp.yard), y: FIELD.MID_Y };
         const fgDist = this.opp.yard + 17;
         const made = Math.random() < Phaser.Math.Clamp(1.05 - fgDist / 60, 0.35, 0.95);
         this.ball.visible = true; this.ball.carrier = null;
         const goalX = FIELD.GOAL_L - 30;
-        this._runPlaceKick(false, this.opp.yard, { x: goalX, y: FIELD.MID_Y }, () => {
+        this._kickFrom(this.defense[0], start, { x: goalX, y: FIELD.MID_Y }, () => {
             this.tweens.add({
                 targets: start, x: goalX, y: FIELD.MID_Y + (made ? 0 : 70), duration: 900, ease: 'Quad.easeOut',
-                onUpdate: (tw) => { this.ball.x = start.x; this.ball.y = start.y - Math.sin(tw.progress * Math.PI) * (70 + fgDist); },
+                onUpdate: (tw) => { this.ball.x = start.x; this.ball.y = FIELD.MID_Y - Math.sin(tw.progress * Math.PI) * (70 + fgDist); },
                 onComplete: () => {
                     this.ball.visible = false;
                     if (made) {
                         this.gs.score.them += 3; this.updateHUD();
                         this.audio.play('fieldgoal');
-                        this.bigMessage(`${this.oppColor.name} FIELD GOAL`, 1600, () => this.kickoffToUs());
+                        this.bigMessage(`${footballMascot(this.oppColor.name)} FIELD GOAL`, 1600, () => this.kickoffToUs());
                     } else {
                         this.audio.play('fail');
                         this.bigMessage('NO GOOD!', 1500, () => {
@@ -3073,12 +3038,13 @@ class GameScene extends Phaser.Scene {
 
     oppKickPAT() {
         this.phase = 'oppanim';
-        this.audio.speak(`${this.oppColor.name} kicking the extra point.`, true);
+        this.audio.speak(`${footballTeamName(this.oppColor.name)} kicking the extra point.`, true);
         this.time.delayedCall(900, () => {
             const made = Math.random() < 0.94;
-            const goalX = FIELD.GOAL_L - 30;
-            const start = this._placeKickSpot(3, -1);
-            this._runPlaceKick(false, 3, { x: goalX, y: FIELD.MID_Y }, () => {
+            const startX = ydToX(3), goalX = FIELD.GOAL_L - 30;
+            const start = { x: startX, y: FIELD.MID_Y };
+            this.ball.x = start.x; this.ball.y = start.y; this.ball.visible = true;
+            this._kickFrom(this.defense[0], start, { x: goalX, y: FIELD.MID_Y }, () => {
                 this.tweens.add({
                     targets: start, x: goalX, y: FIELD.MID_Y, duration: 700, ease: 'Quad.easeOut',
                     onUpdate: (tw) => {
@@ -3090,7 +3056,7 @@ class GameScene extends Phaser.Scene {
                         if (made) {
                             this.gs.score.them += 1; this.updateHUD();
                             this.audio.play('fieldgoal');
-                            this.bigMessage(`${this.oppColor.name} EXTRA POINT  +1`, 1400, () => this.kickoffToUs());
+                            this.bigMessage(`${footballMascot(this.oppColor.name)} EXTRA POINT  +1`, 1400, () => this.kickoffToUs());
                         } else {
                             this.audio.play('fail');
                             this.bigMessage('EXTRA POINT NO GOOD', 1200, () => this.kickoffToUs());
@@ -3105,7 +3071,7 @@ class GameScene extends Phaser.Scene {
     // zone. ~50% success. Worth 2 pts if made, 0 if stopped.
     oppTwoPointConversion() {
         this.phase = 'oppanim';
-        this.audio.speak(`${this.oppColor.name} going for two.`, true);
+        this.audio.speak(`${footballTeamName(this.oppColor.name)} going for two.`, true);
         this._handoff(this.defense, -1, () => {
             this._runWithBall(this.defense[1], this.defense, this.offense, 0,
                 FIELD.MID_Y + (Math.random() < .5 ? -24 : 24), -1, (spot, result) => {
@@ -3113,7 +3079,7 @@ class GameScene extends Phaser.Scene {
                         this.gs.score.them += 2; this.updateHUD();
                         this.audio.play('touchdown');
                         this._doTDCelebration(this.defense[1]);
-                        this.bigMessage(`${this.oppColor.name} 2-PT CONVERSION +2`, 1500, () => this.kickoffToUs());
+                        this.bigMessage(`${footballMascot(this.oppColor.name)} 2-PT CONVERSION +2`, 1500, () => this.kickoffToUs());
                     } else {
                         this.audio.play('fail');
                         this.bigMessage('2-PT CONVERSION STOPPED', 1400, () => this.kickoffToUs());
@@ -3193,6 +3159,7 @@ class GameScene extends Phaser.Scene {
         this.phase = 'message';
         this._zoomOut(200);
         this.msgTxt.setText(text).setAlpha(1);
+        this.msgTxt.setScale(Math.min(1,(W-52)/Math.max(1,this.msgTxt.width)));
         this.subTxt.setAlpha(0);
         let done = false;
         const finish = () => { if (done) return; done = true; this.msgTxt.setAlpha(0); this.skipMessage = null; if (then) then(); };
@@ -3560,7 +3527,7 @@ class GameScene extends Phaser.Scene {
             }
             // Growing kick beam from ball toward the goal posts.
             {
-                const kx = this._placeKickSpot(this.gs.ballPosition, 1).x, ky = FIELD.MID_Y;
+                const kx = ydToX(this.gs.ballPosition), ky = FIELD.MID_Y;
                 const goalX = FIELD.GOAL_R + 22;
                 const spread = 150;
                 const targetY = ky + (this.aimLocked || 0) * spread;
@@ -3593,10 +3560,9 @@ class GameScene extends Phaser.Scene {
             this.ballGfx.fillStyle(0x000000, 0.25);
             this.ballGfx.fillEllipse(this.ball.x + 2, this.ball.y + 6, 16, 7);
             this.ballGfx.fillStyle(0x8d4a2b, 1);
-            this.ballGfx.fillEllipse(this.ball.x, this.ball.y, this.ball.placed ? 8 : 16, this.ball.placed ? 15 : 10);
+            this.ballGfx.fillEllipse(this.ball.x, this.ball.y, 16, 10);
             this.ballGfx.lineStyle(1.5, 0xffffff, 0.95);
-            if (this.ball.placed) this.ballGfx.lineBetween(this.ball.x, this.ball.y - 5, this.ball.x, this.ball.y + 5);
-            else this.ballGfx.lineBetween(this.ball.x - 5, this.ball.y, this.ball.x + 5, this.ball.y);
+            this.ballGfx.lineBetween(this.ball.x - 5, this.ball.y, this.ball.x + 5, this.ball.y);
         }
     }
 
@@ -3678,11 +3644,11 @@ class ResultScene extends Phaser.Scene {
         this.add.text(W / 2, 190, `${d.us}  —  ${d.them}`, {
             fontSize: '36px', fontFamily: 'Arial Black', color: '#ffffff', stroke: '#000', strokeThickness: 4
         }).setOrigin(0.5);
-        this.add.text(W / 2 - 160, 222, d.playerColorName, {
-            fontSize: '15px', fontFamily: 'Arial', color: playerCol.css
+        this.add.text(W / 2 - 160, 222, footballClub(d.playerColorName), {
+            fontSize: '15px', fontFamily: 'Arial', color: '#ffffff', fontStyle:'bold', stroke:'#071420', strokeThickness:3
         }).setOrigin(0.5);
-        this.add.text(W / 2 + 160, 222, d.opponentColorName, {
-            fontSize: '15px', fontFamily: 'Arial', color: oppCol.css
+        this.add.text(W / 2 + 160, 222, footballClub(d.opponentColorName), {
+            fontSize: '15px', fontFamily: 'Arial', color: '#ffffff', fontStyle:'bold', stroke:'#071420', strokeThickness:3
         }).setOrigin(0.5);
 
         if (detail) {
@@ -3748,10 +3714,11 @@ class ResultScene extends Phaser.Scene {
         }).setOrigin(0.5).setAlpha(0);
         this.tweens.add({ targets: mainTxt, alpha: 1, duration: 600, ease: 'Back.easeOut' });
 
-        this.add.text(W / 2, 315, `${d.playerColorName} ${d.us}  —  ${d.them} ${d.opponentColorName}`, {
+        const scoreLine=this.add.text(W / 2, 315, `${footballClub(d.playerColorName)} ${d.us}  —  ${d.them} ${footballClub(d.opponentColorName)}`, {
             fontSize: '26px', fontFamily: 'Arial Black', color: '#ffffff',
             stroke: '#000', strokeThickness: 4
         }).setOrigin(0.5);
+        scoreLine.setScale(Math.min(1,(W-48)/scoreLine.width));
 
         if (detail) {
             this.add.text(W / 2, 358, detail, {

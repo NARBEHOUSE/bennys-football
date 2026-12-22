@@ -113,7 +113,7 @@ class ScanList {
             const isRec = !!(this.bestPlayValues && opt && this.bestPlayValues.has(opt.value));
             const x = t._cx - this.itemW / 2;
             const y = t._cy - this.itemH / 2;
-            const r = Math.min(14, this.itemH / 2);
+            const r = Math.min(10, this.itemH / 2);
             if (this.transparent) {
                 // Only outline the selected item; let whatever is behind show through.
                 if (sel) {
@@ -139,22 +139,23 @@ class ScanList {
                 t.setScale(1.05);
             } else if (isRec) {
                 // Unselected recommended play: green-tinted pill to draw attention.
-                g.fillStyle(0x0d2a0d, 0.95);
+                g.fillStyle(0x083e39, 1);
                 g.fillRoundedRect(x, y, this.itemW, this.itemH, r);
                 g.lineStyle(2, 0x33ff88, 0.9);
                 g.strokeRoundedRect(x, y, this.itemW, this.itemH, r);
-                t.setColor('#a8ffcc');
+                t.setColor('#c9ffdd');
                 t.setScale(1);
             } else {
                 // Calm translucent slate pill with a subtle border.
-                g.fillStyle(0x12241a, 0.92);
+                g.fillStyle(0x173963, 1);
                 g.fillRoundedRect(x, y, this.itemW, this.itemH, r);
-                g.lineStyle(1.5, 0x57a86a, 0.45);
+                g.lineStyle(1.5, 0x84bdeb, 0.94);
                 g.strokeRoundedRect(x, y, this.itemW, this.itemH, r);
-                t.setColor('#dff3e4');
+                t.setColor('#f3fbff');
                 t.setScale(1);
             }
         });
+        this.scene.sportsView?.sync(this);
     }
 
     _announceCurrent(initial) {
@@ -270,14 +271,19 @@ class PlayDiagram {
 
         const cw = this._cardW, ch = this._cardH;
         // Position the card just above the play bar, centred on the item.
-        const cx = Phaser.Math.Clamp(itemCX, cw / 2 + 8, W - cw / 2 - 8);
+        // Keep the playbook on the open side of the field. A card that
+        // jumps from button to button can obscure players as they line up.
+        const los = this.scene.onDefense ? this.scene.opp?.yard : this.scene.gs?.ballPosition;
+        const cx = los == null ? Phaser.Math.Clamp(itemCX, cw/2+8, W-cw/2-8)
+            : los >= 50 ? cw/2 + 10 : W - cw/2 - 10;
         const cy = 504 - ch / 2 - 10;
         const x = cx - cw / 2, y = cy - ch / 2;
 
         const g = this.gfx;
 
         // ── Notebook card background (cream) ──────────────────────────────────
-        g.fillStyle(0xf5f0dc, 1);
+        g.fillStyle(0x06152c, .82); g.fillRoundedRect(x-3,y-3,cw+6,ch+9,10);
+        g.fillStyle(0xecf7ff, 1);
         g.fillRoundedRect(x, y, cw, ch, 7);
 
         // Spiral-notebook left margin line (red).
@@ -292,7 +298,7 @@ class PlayDiagram {
         }
 
         // Card border (grey).
-        g.lineStyle(2, 0x888877, 0.9);
+        g.lineStyle(2, 0x78d7ff, 1);
         g.strokeRoundedRect(x, y, cw, ch, 7);
 
         // ── Diagram area ──────────────────────────────────────────────────────

@@ -5,6 +5,35 @@
 // Canvas size
 const W = 1000, H = 600;
 
+// Display and speech only. Keep the original color as the stable key for
+// saved seasons, textures, team palettes, ball ownership and scan choices.
+const FOOTBALL_CLUBS = Object.freeze({
+    Red: 'Rocket Rams',
+    Blue: 'Blizzard Bears',
+    Green: 'Turf Turtles',
+    Gold: 'Goal Goats',
+    Purple: 'Power Ponies',
+    Orange: 'Ember Boars',
+    Teal: 'Tackle Squids',
+    Pink: 'Blitz Bunnies',
+    Navy: 'Night Sharks',
+    Black: 'Bolt Badgers'
+});
+// On the field the helmet already carries the color. Short calls fit the
+// opening matchup, possession messages and both end zones on a small screen.
+function footballClub(color) {
+    const club = FOOTBALL_CLUBS[color];
+    return typeof club === 'string' ? club : color;
+}
+function footballMascot(color) {
+    return footballClub(color).split(' ').pop();
+}
+function footballTeamName(color) {
+    const club = FOOTBALL_CLUBS[color];
+    return typeof club === 'string' ? color + ' ' + club : color;
+}
+
+
 // Field geometry (pixels). The playing field sits between the two goal lines.
 const FIELD = {
     LEFT: 80,
@@ -90,7 +119,6 @@ const LS_AUDIO       = 'bennyFootball_audio';
 const LS_GAME_STATE  = 'bennyFootball_gameState';
 const LS_EASY_THROW  = 'bennyFootball_easyThrow';
 const LS_COLORBLIND  = 'bennyFootball_colorblind';
-const LS_SPRITE3D    = 'bennyFootball_sprite3d';
 
 // Returns true when the "no-charge" accessibility mode is enabled.
 // When on, passing auto-throws at ideal power right after receiver selection,
@@ -117,14 +145,14 @@ const PLAYER_SPRITE = {
     // so it survives on the Canvas renderer — this is the cue that says who is
     // open, and it must not depend on getting WebGL.
     glowKey:   'player_glow',
-    basePath:   'images/players/gridiron_base.png',
-    jerseyPath: 'images/players/gridiron_jersey.png',
-    glowPath:   'images/players/gridiron_glow.png',
+    basePath:   'images/players/gridiron_base.png?v=2026.12.22.1',
+    jerseyPath: 'images/players/gridiron_jersey.png?v=2026.12.22.1',
+    glowPath:   'images/players/gridiron_glow.png?v=2026.12.22.1',
     actions: {
         baseKey: 'player_actions_base', jerseyKey: 'player_actions_jersey', glowKey: 'player_actions_glow',
-        basePath: 'images/players/gridiron_actions_base.png',
-        jerseyPath: 'images/players/gridiron_actions_jersey.png',
-        glowPath: 'images/players/gridiron_actions_glow.png'
+        basePath: 'images/players/gridiron_actions_base.png?v=2026.12.22.1',
+        jerseyPath: 'images/players/gridiron_actions_jersey.png?v=2026.12.22.1',
+        glowPath: 'images/players/gridiron_actions_glow.png?v=2026.12.22.1'
     },
     frameW: 64, frameH: 64,
     dirs: 8,            // yaw steps, 45° apart
@@ -155,10 +183,7 @@ const PLAYER_SPRITE = {
         block:     { row: 8, frames: 6, fps: 7.5, loop: true, sheet: 'actions', ballFrames: [] },
         celebrate: { row: 14, frames: 8, fps: 8, sheet: 'actions', ballFrames: [] },
         stance_ol: { row: 22, frames: 1, fps: 1, loop: true, sheet: 'actions', ballFrames: [] },
-        stance_dl: { row: 23, frames: 1, fps: 1, loop: true, sheet: 'actions', ballFrames: [] },
-        placekick: { row: 24, frames: 10, fps: 12, strikeFrame: 4, sheet: 'actions', ballFrames: [],
-            contactOffsets: { 2: { x: -8.5, y: -4 }, 6: { x: 9, y: 0 } } },
-        holder: { row: 34, frames: 1, fps: 1, loop: true, hold: true, sheet: 'actions', ballFrames: [] }
+        stance_dl: { row: 23, frames: 1, fps: 1, loop: true, sheet: 'actions', ballFrames: [] }
     },
     // The disc is 26px across and spans y -13..+13 about the container origin,
     // and every tackle/catch/distance calculation in the game treats that
@@ -201,13 +226,6 @@ const PLAYER_SPRITE = {
     stridePx: 58
 };
 
-function sprite3dOn() {
-    try { return (localStorage.getItem(LS_SPRITE3D) || '1') === '1'; } catch(e) { return true; }
-}
-function setSprite3d(on) {
-    try { localStorage.setItem(LS_SPRITE3D, on ? '1' : '0'); } catch(e) {}
-}
-
 // Queue the player sprite sheets. Call from a scene's preload().
 function loadPlayerSprites(scene) {
     const cfg = { frameWidth: PLAYER_SPRITE.frameW, frameHeight: PLAYER_SPRITE.frameH };
@@ -227,19 +245,14 @@ function loadPlayerSprites(scene) {
     }
 }
 
-// True only when the toggle is on AND every player sheet actually loaded, so a missing
-// or corrupt PNG falls back to discs rather than rendering nothing.
+// Always use modeled players. Discs are only a recovery path for missing artwork.
 function playerSpritesReady(scene) {
-    if (!sprite3dOn()) return false;
     const ok = [PLAYER_SPRITE, PLAYER_SPRITE.actions].every(sheet =>
         ['base', 'jersey', 'glow'].every(layer => scene.textures.exists(sheet[layer + 'Key'])));
     if (!ok && !playerSpritesReady._warned) {
         playerSpritesReady._warned = true;
-        // Silence here is the trap: the setting reads 3D (localStorage works
-        // anywhere) while the art never arrived, so the game looks unchanged
-        // and nothing says why.
         console.warn(
-            "[football] Players set to 3D, but the sprite sheets did not load — "
+            "[football] Player sprite sheets did not load — "
             + "falling back to classic discs.\n"
             + (location.protocol === 'file:'
                 ? "Cause: this page was opened with file://. Phaser fetches every "
