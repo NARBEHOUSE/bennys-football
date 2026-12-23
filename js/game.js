@@ -25,9 +25,10 @@ class GameScene extends Phaser.Scene {
         this.fieldGfx = this.add.graphics().setDepth(0);
         this.markerGfx = this.add.graphics().setDepth(1);
         this.meterGfx = this.add.graphics().setDepth(15).setScrollFactor(0);
-        this.ballGfx = this.add.graphics().setDepth(8);
+        this.ballShadowGfx = this.add.graphics().setDepth(1.5);
+        this.ballGfx = this.add.graphics();
 
-        this.ball = { x: ydToX(25), y: FIELD.MID_Y, visible: false };
+        this.ball = { x: ydToX(25), y: FIELD.MID_Y, groundY: FIELD.MID_Y, visible: false };
         this.power = 0; this.powerDir = 1; this.charging = false;
 
         this.drawField();
@@ -478,7 +479,7 @@ class GameScene extends Phaser.Scene {
     // (also correct for conversion attempts), never a player's jogging position.
     _spotBall(yard) {
         this.tweens.killTweensOf(this.ball);
-        Object.assign(this.ball, { x: ydToX(yard), y: FIELD.MID_Y,
+        Object.assign(this.ball, { x: ydToX(yard), y: FIELD.MID_Y, groundY: FIELD.MID_Y,
             visible: true, carrier: null, flying: false, snap: null });
     }
 
@@ -499,6 +500,7 @@ class GameScene extends Phaser.Scene {
                 if (ball.snap !== snap || motion.epoch !== epoch) return;
                 const t = snap.t;
                 ball.x = snap.x + (hands.x - snap.x) * t;
+                ball.groundY = snap.y + (qb.y - snap.y) * t;
                 ball.y = snap.y + (hands.y - snap.y) * t - 5 * Math.sin(Math.PI * t);
             },
             onComplete: () => {
@@ -618,6 +620,8 @@ class GameScene extends Phaser.Scene {
         const anticipation = catcher && catcher._spr ? receiveFrame / catchClip.fps * 1000 : 0;
         this.ball.carrier = null; this.ball.visible = true; this.ball.flying = true;
         const from = this._carryPoint(qb);
+        const releaseY = qb.y;
+        this.ball.groundY = releaseY;
         this.ball.x = from.x; this.ball.y = from.y;
         this.playPlayerAction(qb, 'throw', point);
         if (catcher) motion.after(release + duration - anticipation, () => this.playPlayerAction(catcher, 'catch', qb));
@@ -628,6 +632,7 @@ class GameScene extends Phaser.Scene {
             onUpdate: () => {
                 const t = flight.t;
                 this.ball.x = from.x + (end.x - from.x) * t;
+                this.ball.groundY = releaseY + (point.y - releaseY) * t;
                 this.ball.y = from.y + (end.y - from.y) * t - Math.sin(t * Math.PI) * 28;
             },
             onComplete: () => {
@@ -1007,6 +1012,8 @@ class GameScene extends Phaser.Scene {
         this.ball.carrier = null;
         this.ball.visible = true;
         this.ball.x = spot.x; this.ball.y = spot.y;
+        // Straight kicks keep this lane. Only drifting kicks and punts move it.
+        this.ball.groundY = spot.y;
         const direction = target.x >= spot.x ? 1 : -1;
         this.tweens.killTweensOf(p);
         this.stopBob(p);
@@ -1208,6 +1215,13 @@ class GameScene extends Phaser.Scene {
         }
     }
 
+    // Use the same turf coordinate for feet and the point directly under the
+    // football. Its arc changes screen height, not which side of a player it is on.
+    _fieldDepth(groundY) {
+        const t = Phaser.Math.Clamp((groundY - FIELD.TOP) / (FIELD.BOTTOM - FIELD.TOP), 0, 1);
+        return 2.5 + t * 4;
+    }
+
     // ─── Dynamic player depth sorting ──────────────────────────────────────────
     // Called every frame from update(). Players further down the field (higher Y)
     // appear closer to the camera and are drawn on top of players higher up.
@@ -1219,7 +1233,6 @@ class GameScene extends Phaser.Scene {
         if (!this.offense || !this.defense) return;
         const carrier  = this.ball && this.ball.carrier;
         const tackled  = this._tackledPlayer;
-        const fieldH   = FIELD.BOTTOM - FIELD.TOP || 380;
         const allPlayers = [...this.offense, ...this.defense];
         allPlayers.forEach(p => {
             if (!p) return;
@@ -1228,9 +1241,6 @@ class GameScene extends Phaser.Scene {
                 p.setDepth(2.0);
                 return;
             }
-            // Y-sort: lower Y (far side of field) = lower depth;
-            // higher Y (near side) = higher depth, appears in front.
-            const t = Phaser.Math.Clamp((p.y - FIELD.TOP) / fieldH, 0, 1);
             // The carrier used to jump straight to the top of the whole player
             // layer here, which was fine for a small disc and a faint shadow.
             // With the taller sprite and the bright carrier shadow, jumping
@@ -1238,7 +1248,7 @@ class GameScene extends Phaser.Scene {
             // as in front) drapes the carrier's body and shadow over them.
             // A tiny bump only breaks ties against teammates at about the same
             // Y — converging tacklers, a handoff — without overriding the sort.
-            p.setDepth(2.5 + t * 4.0 + (p === carrier ? 0.01 : 0)); // range 2.5 – 6.51
+            p.setDepth(this._fieldDepth(p.y) + (p === carrier ? 0.01 : 0));
         });
     }
 
@@ -1686,6 +1696,7 @@ class GameScene extends Phaser.Scene {
             this.audio.speak(lose ? 'Fumble! Defense recovers!' : 'Fumble! We recover!', true);
             this.ball.carrier = null;
             this.ball.x = rb.x + 8; this.ball.y = rb.y + 5;
+            this.ball.groundY = this.ball.y;
             this.bigMessage(lose ? 'FUMBLE — TURNOVER!' : 'FUMBLE — RECOVERED!', 1800, () => {
                 if (lose) { this.gs.ballPosition = spot; this.turnover('fumble'); }
                 else this.endPlay(yards, 'run');
@@ -2310,6 +2321,7 @@ class GameScene extends Phaser.Scene {
                 onUpdate: (tw) => {
                     const t = tw.progress;
                     this.ball.x = start.x;
+                    this.ball.groundY = start.y;
                     this.ball.y = start.y - Math.sin(t * Math.PI) * peak; // simple arc
                 },
                 onComplete: () => {
@@ -2412,7 +2424,8 @@ class GameScene extends Phaser.Scene {
             this.tweens.add({ targets: flight, t: 1, duration, ease: 'Linear',
                 onUpdate: () => {
                     this.ball.x = spot.x + (land.x - spot.x) * flight.t;
-                    this.ball.y = spot.y + (land.y - (returner._spr ? 20 : 0) - spot.y) * flight.t - Math.sin(flight.t * Math.PI) * 130;
+                    this.ball.groundY = spot.y + (land.y - spot.y) * flight.t;
+                    this.ball.y = this.ball.groundY - (returner._spr ? 20 : 0) * flight.t - Math.sin(flight.t * Math.PI) * 130;
                 },
                 onComplete: () => {
                     if (landYard === 0 || landYard === 100) {
@@ -2693,7 +2706,8 @@ class GameScene extends Phaser.Scene {
         this.playPlayerAction(scorer, 'celebrate');
         const spike = this._carryPoint(scorer);
         this.ball.x = spike.x; this.ball.y = spike.y; this.ball.visible = true;
-        this.tweens.add({ targets: this.ball, y: scorer.y + 6, duration: 230, ease: 'Bounce.easeOut',
+        this.ball.groundY = scorer.y + 6;
+        this.tweens.add({ targets: this.ball, y: this.ball.groundY, duration: 230, ease: 'Bounce.easeOut',
             onComplete: () => { this.ball.visible = false; } });
         const mates = this.offense.includes(scorer) ? this.offense : this.defense;
         this.offense.concat(this.defense).forEach((p, i) => {
@@ -3338,8 +3352,7 @@ class GameScene extends Phaser.Scene {
         if (this._gameTimers) for (const event of this._gameTimers) {
             if (!event.callback) this._gameTimers.delete(event);
         }
-        // Dynamic depth sort: players closer to the bottom of the screen (higher Y)
-        // are drawn on top; ball carrier always on top; tackled player under everyone.
+        // Nearer players can screen the carrier. A tackled player stays under the pile.
         this._motion().update(delta);
         this._sortPlayerDepths();
         this._updatePlayerSprites(delta);
@@ -3367,6 +3380,7 @@ class GameScene extends Phaser.Scene {
         if (this.ball.carrier) {
             const pt = this._carryPoint(this.ball.carrier);
             this.ball.x = pt.x; this.ball.y = pt.y;
+            this.ball.groundY = this.ball.carrier.y;
         }
 
         // Line of scrimmage + first-down markers during live phases.
@@ -3585,11 +3599,17 @@ class GameScene extends Phaser.Scene {
         }
 
         // Ball. Suppressed while a player's own art is carrying it.
+        this.ballShadowGfx.clear();
         this.ballGfx.clear();
         if (this.ball.visible && !this._ballIsModelled()) {
-            this.ballGfx.fillStyle(0x000000, 0.25);
-            const { x, y, snap } = this.ball;
-            this.ballGfx.fillEllipse(x + 2, (snap ? snap.y : y) + 5, 16, 6);
+            const { x, y, groundY, carrier } = this.ball;
+            // The center screens a same-lane snap. A separate carry graphic
+            // (e.g. Classic players) sits just over its owner, even in a tackle.
+            this.ballGfx.setDepth(carrier ? carrier.depth + 0.001 : this._fieldDepth(groundY) - 0.001);
+            if (!carrier) {
+                this.ballShadowGfx.fillStyle(0x000000, 0.25);
+                this.ballShadowGfx.fillEllipse(x + 2, groundY + 5, 16, 6);
+            }
             this.ballGfx.fillStyle(0x391c10, 1);
             this.ballGfx.fillEllipse(x, y, 17, 11);
             this.ballGfx.fillStyle(0xa45327, 1);
