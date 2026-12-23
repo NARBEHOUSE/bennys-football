@@ -594,6 +594,9 @@ class GameScene extends Phaser.Scene {
     _passFlight(qb, catcher, point, duration, then) {
         const motion = this._motion();
         motion.reset();
+        // Overthrows can reach past the sideline. Keep the visible landing
+        // on the turf without moving a receiver or changing the play outcome.
+        if (!catcher) point = motion.point(point.x, point.y);
         this.offense.concat(this.defense).forEach(p => motion.own(p));
         const release = this._throwReleaseDelay(qb);
         // The catcher must be able to arrive before the ball does.
@@ -643,11 +646,47 @@ class GameScene extends Phaser.Scene {
                     const settle = catcher._spr ? (catchClip.frames - receiveFrame) / catchClip.fps * 1000 : 100;
                     motion.after(settle, then);
                 } else {
-                    this.ball.visible = false;
-                    then();
+                    this._landIncomplete(point, dir, then);
                 }
             }
         });
+    }
+
+    // A miss is dead at impact. Keep the clock stopped and the ball free
+    // until it has settled and returned to the original line of scrimmage.
+    _landIncomplete(point, dir, then) {
+        const ball = this.ball, motion = this._motion(), epoch = motion.epoch;
+        const spot = { x: ydToX(dir > 0 ? this.gs.ballPosition : this.opp.yard), y: FIELD.MID_Y };
+        const rest = motion.point(point.x + dir * 7, point.y);
+        this.phase = 'incomplete';
+        this._zoomOut(380);
+        this.audio.play('incomplete');
+        ball.x = point.x;
+        ball.y = ball.groundY = point.y;
+
+        // Use the scene's pausable tweens and timer. A new formation kills
+        // ball tweens and invalidates callbacks from the previous play.
+        const arcTo = (target, height, duration, ease, done) => {
+            const startY = ball.groundY;
+            this.tweens.add({
+                targets: ball, x: target.x, duration, ease,
+                onUpdate: tw => {
+                    const t = tw.progress;
+                    ball.groundY = startY + (target.y - startY) * t;
+                    ball.y = ball.groundY - 4 * height * t * (1 - t);
+                },
+                onComplete: () => {
+                    if (motion.epoch !== epoch) return;
+                    ball.y = ball.groundY = target.y;
+                    done();
+                }
+            });
+        };
+        const returnToLine = () => {
+            const distance = Math.hypot(spot.x - rest.x, spot.y - rest.y);
+            arcTo(spot, Math.min(24, distance * 0.15), Math.min(540, 320 + distance), 'Linear', then);
+        };
+        arcTo(rest, 5, 180, 'Quad.easeOut', () => motion.after(1000, returnToLine));
     }
 
     _resetFormation(off, def, duration, then) {
@@ -2077,7 +2116,6 @@ class GameScene extends Phaser.Scene {
             });
         } else {
             this._passFlight(qb, null, { x: landX, y: landY }, 650, () => {
-                this.audio.play('incomplete');
                 this.audio.speak(undercharged ? 'Short. Incomplete.' : 'Incomplete pass.', true);
                 this.endPlay(0, 'incomplete');
             });
@@ -2933,8 +2971,8 @@ class GameScene extends Phaser.Scene {
         const startYard = this.opp.yard, qb = this.defense[0];
         if (type === 'incomplete') {
             const wr = wrOverride || this.defense[2];
-            this._passFlight(qb, null, this._motion().point(wr.x - 18, wr.y + 22), 640, () => {
-                this.audio.play('incomplete'); this.audio.speak('Incomplete.', true); done(0);
+            this._passFlight(qb, null, { x: wr.x - 18, y: wr.y + 22 }, 640, () => {
+                this.audio.speak('Incomplete.', true); done(0);
             });
             return;
         }
@@ -3386,7 +3424,7 @@ class GameScene extends Phaser.Scene {
         // Line of scrimmage + first-down markers during live phases.
         const m = this.markerGfx;
         m.clear();
-        if (this.onDefense && this.opp && ['defcall', 'oppanim', 'snap', 'transition'].includes(this.phase)) {
+        if (this.onDefense && this.opp && ['defcall', 'oppanim', 'snap', 'incomplete', 'transition'].includes(this.phase)) {
             const losX = ydToX(this.opp.yard);
             m.lineStyle(3, 0x2196f3, 0.85); m.lineBetween(losX, FIELD.TOP, losX, FIELD.BOTTOM);
             const fdX = ydToX(this.opp.fdTarget);
@@ -3404,7 +3442,7 @@ class GameScene extends Phaser.Scene {
                 m.lineBetween(t.x, t.y - 32, t.x, t.y - 24);
                 m.lineBetween(t.x, t.y + 24, t.x, t.y + 32);
             }
-        } else if (['playcall', 'snap', 'route', 'receiver', 'charge', 'anim', 'transition'].includes(this.phase)) {
+        } else if (['playcall', 'snap', 'route', 'receiver', 'charge', 'anim', 'incomplete', 'transition'].includes(this.phase)) {
             const losX = ydToX(this.gs.ballPosition);
             m.lineStyle(3, 0x2196f3, 0.85); m.lineBetween(losX, FIELD.TOP, losX, FIELD.BOTTOM);
             const fdX = ydToX(this.gs.firstDownTarget);
