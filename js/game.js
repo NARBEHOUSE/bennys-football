@@ -474,18 +474,55 @@ class GameScene extends Phaser.Scene {
 
     _spotYard(x) { return Phaser.Math.Clamp(Math.round((x - FIELD.GOAL_L) / FIELD.PLAY_W * 100), 0, 100); }
 
+    // Between downs the ball belongs to the field. Use the formation yard
+    // (also correct for conversion attempts), never a player's jogging position.
+    _spotBall(yard) {
+        this.tweens.killTweensOf(this.ball);
+        Object.assign(this.ball, { x: ydToX(yard), y: FIELD.MID_Y,
+            visible: true, carrier: null, flying: false, snap: null });
+    }
+
+    // Keep the snap separate from the play clock and from the QB's carry art.
+    // The same short flight works in both directions, including goal-line plays.
+    _snapToQB(attack, then) {
+        const qb = attack[0], ball = this.ball;
+        const motion = this._motion(), epoch = motion.epoch;
+        const snap = { x: ball.x, y: ball.y, t: 0 };
+        this.phase = 'snap';
+        this.facePlayer(qb, snap);
+        const hands = this._carryPoint(qb);
+        ball.snap = snap;
+        ball.flying = true;
+        this.tweens.add({
+            targets: snap, t: 1, duration: 320, ease: 'Linear',
+            onUpdate: () => {
+                if (ball.snap !== snap || motion.epoch !== epoch) return;
+                const t = snap.t;
+                ball.x = snap.x + (hands.x - snap.x) * t;
+                ball.y = snap.y + (hands.y - snap.y) * t - 5 * Math.sin(Math.PI * t);
+            },
+            onComplete: () => {
+                if (ball.snap !== snap || motion.epoch !== epoch) return;
+                ball.snap = null;
+                ball.flying = false;
+                ball.carrier = qb;
+                // Let the catch read before the QB turns to the back or drops away.
+                motion.after(90, then);
+            }
+        });
+    }
+
     _handoff(attack, dir, then) {
         const motion = this._motion(), qb = attack[0], rb = attack[1];
         const defend = attack === this.offense ? this.defense : this.offense;
         const available = new Set(defend);
-        // Blocking starts at the snap, while the back takes the handoff.
+        // Blocking starts as the quarterback takes the snap.
         attack.slice(2).sort((a, b) => Math.abs(a.y - rb.y) - Math.abs(b.y - rb.y)).forEach(p => {
             const d = [...available].sort((a, b) => Math.hypot(a.x-p.x,a.y-p.y) - Math.hypot(b.x-p.x,b.y-p.y))[0];
             if (!d) return;
             available.delete(d);
             motion.route(p, [{ x: d.x - dir * 19, y: d.y }], 108);
         });
-        this.ball.carrier = qb; this.ball.visible = true;
         this.facePlayer(qb, rb);
         // The back comes to the quarterback before possession changes.
         motion.route(rb, [{ x: qb.x - dir * 8, y: qb.y + 9 }], 92, () => {
@@ -520,7 +557,6 @@ class GameScene extends Phaser.Scene {
         const motion = this._motion();
         motion.reset();
         const qb = attack[0], los = ydToX(dir > 0 ? this.gs.ballPosition : this.opp.yard);
-        this.ball.carrier = qb; this.ball.visible = true;
         const assigned = new Set();
         let pending = 0, scheduling = true;
         const route = (p, points, speed, face) => {
@@ -746,7 +782,7 @@ class GameScene extends Phaser.Scene {
                 // into their hand; everyone else from the empty-handed one.
                 const carrying = this.ball && this.ball.carrier === p;
                 const preSnap = this._lineFormationReady && !s.moving && !carrying
-                    && ['playcall', 'defcall', 'transition', 'message'].includes(this.phase);
+                    && ['playcall', 'defcall', 'snap', 'transition', 'message'].includes(this.phase);
                 const stance = preSnap && (p.role === 'DL' ? P.anims.stance_dl
                     : p.role === 'OL' || p.role === 'TE' ? P.anims.stance_ol : null);
                 clip = p._blocking && !carrying ? P.anims.block : s.moving ? (carrying ? P.anims.run_carry : RUN)
@@ -1024,8 +1060,7 @@ class GameScene extends Phaser.Scene {
         // Restore correct position labels for offensive phase.
         ['QB','RB','WR','WR','TE','OL'].forEach((l, i) => this._setPlayerLabel(this.offense[i], l));
         ['DL','DL','LB','CB','CB','S'].forEach((l, i) => this._setPlayerLabel(this.defense[i], l));
-        // Ball rests in the QB's hands at the line of scrimmage.
-        this.ball.carrier = this.offense[0];
+        this._spotBall(losYard);
         this._faceAcrossFormation(this.offense, this.defense);
         this._lineFormationReady = true;
     }
@@ -1035,11 +1070,8 @@ class GameScene extends Phaser.Scene {
         const { off, def } = this.formationPositions(losYard);
         ['QB','RB','WR','WR','TE','OL'].forEach((l, i) => this._setPlayerLabel(this.offense[i], l));
         ['DL','DL','LB','CB','CB','S'].forEach((l, i) => this._setPlayerLabel(this.defense[i], l));
-        this.ball.carrier = null; this.ball.visible = false;
-        this._resetFormation(off, def, duration, () => {
-            this.ball.carrier = this.offense[0]; this.ball.visible = true;
-            cb();
-        });
+        this._spotBall(losYard);
+        this._resetFormation(off, def, duration, cb);
     }
 
     // ─── Animation helpers ─────────────────────────────────────────────────────
@@ -1530,8 +1562,8 @@ class GameScene extends Phaser.Scene {
         if (this.playDiagram) { this.playDiagram.destroy(); this.playDiagram = null; }
         const play = PLAYS[playId];
         this.audio.play('snap');
-        if (play.kind === 'run') this.execRun(play);
-        else if (play.kind === 'pass') this.startPass(play);
+        if (play.kind === 'run') this._snapToQB(this.offense, () => this.execRun(play));
+        else if (play.kind === 'pass') this._snapToQB(this.offense, () => this.startPass(play));
         else if (play.kind === 'fg') this.execFieldGoal();
         else if (play.kind === 'punt') this.execPunt();
     }
@@ -2583,11 +2615,8 @@ class GameScene extends Phaser.Scene {
         const { oppOff, ourDef } = this.defenseFormationPositions(losYard);
         ['QB','RB','WR','WR','TE','OL'].forEach((l, i) => this._setPlayerLabel(this.defense[i], l));
         ['DL','DL','LB','CB','CB','S'].forEach((l, i) => this._setPlayerLabel(this.offense[i], l));
-        this.ball.carrier = null; this.ball.visible = false;
-        this._resetFormation(ourDef, oppOff, duration, () => {
-            this.ball.carrier = this.defense[0]; this.ball.visible = true;
-            cb();
-        });
+        this._spotBall(losYard);
+        this._resetFormation(ourDef, oppOff, duration, cb);
     }
 
     showDefPlayCall() {
@@ -2697,7 +2726,7 @@ class GameScene extends Phaser.Scene {
             if (!shortYardage && this.opp.yard >= 55) { this.oppPunt(); return; }  // deep & not short yardage → punt
             // short yardage or 39-54 yard range → go for it (fall through and run a play)
         }
-        this.resolveOppPlay(DEF_PLAYS[defId]);
+        this._snapToQB(this.defense, () => this.resolveOppPlay(DEF_PLAYS[defId]));
     }
 
     resolveOppPlay(defPlay) {
@@ -3028,7 +3057,8 @@ class GameScene extends Phaser.Scene {
         this.tweenDefense(2, 1100, () => {
             this.time.delayedCall(600, () => {
                 if (goFor2) {
-                    this.oppTwoPointConversion();
+                    this.audio.play('snap');
+                    this._snapToQB(this.defense, () => this.oppTwoPointConversion());
                 } else {
                     this.oppKickPAT();
                 }
@@ -3342,7 +3372,7 @@ class GameScene extends Phaser.Scene {
         // Line of scrimmage + first-down markers during live phases.
         const m = this.markerGfx;
         m.clear();
-        if (this.onDefense && this.opp && ['defcall', 'oppanim', 'transition'].includes(this.phase)) {
+        if (this.onDefense && this.opp && ['defcall', 'oppanim', 'snap', 'transition'].includes(this.phase)) {
             const losX = ydToX(this.opp.yard);
             m.lineStyle(3, 0x2196f3, 0.85); m.lineBetween(losX, FIELD.TOP, losX, FIELD.BOTTOM);
             const fdX = ydToX(this.opp.fdTarget);
@@ -3360,7 +3390,7 @@ class GameScene extends Phaser.Scene {
                 m.lineBetween(t.x, t.y - 32, t.x, t.y - 24);
                 m.lineBetween(t.x, t.y + 24, t.x, t.y + 32);
             }
-        } else if (['playcall', 'route', 'receiver', 'charge', 'anim', 'transition'].includes(this.phase)) {
+        } else if (['playcall', 'snap', 'route', 'receiver', 'charge', 'anim', 'transition'].includes(this.phase)) {
             const losX = ydToX(this.gs.ballPosition);
             m.lineStyle(3, 0x2196f3, 0.85); m.lineBetween(losX, FIELD.TOP, losX, FIELD.BOTTOM);
             const fdX = ydToX(this.gs.firstDownTarget);
@@ -3558,11 +3588,15 @@ class GameScene extends Phaser.Scene {
         this.ballGfx.clear();
         if (this.ball.visible && !this._ballIsModelled()) {
             this.ballGfx.fillStyle(0x000000, 0.25);
-            this.ballGfx.fillEllipse(this.ball.x + 2, this.ball.y + 6, 16, 7);
-            this.ballGfx.fillStyle(0x8d4a2b, 1);
-            this.ballGfx.fillEllipse(this.ball.x, this.ball.y, 16, 10);
-            this.ballGfx.lineStyle(1.5, 0xffffff, 0.95);
-            this.ballGfx.lineBetween(this.ball.x - 5, this.ball.y, this.ball.x + 5, this.ball.y);
+            const { x, y, snap } = this.ball;
+            this.ballGfx.fillEllipse(x + 2, (snap ? snap.y : y) + 5, 16, 6);
+            this.ballGfx.fillStyle(0x391c10, 1);
+            this.ballGfx.fillEllipse(x, y, 17, 11);
+            this.ballGfx.fillStyle(0xa45327, 1);
+            this.ballGfx.fillEllipse(x, y, 14, 8);
+            this.ballGfx.lineStyle(1.25, 0xfff6dd, 1);
+            this.ballGfx.lineBetween(x - 5, y, x + 5, y);
+            for (let i = -2; i <= 2; i += 2) this.ballGfx.lineBetween(x + i, y - 2, x + i, y + 1);
         }
     }
 
