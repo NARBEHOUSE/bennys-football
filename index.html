@@ -22,10 +22,41 @@ body {
 }
 #game { line-height: 0; width: 100vw; height: 100vh; }
 canvas { display: block; transition: filter 0.25s; }
+/* The scoreboard fills the same blue space as play calls. The field
+   still owns every pointer gesture during a live play. */
+.sports-portrait.football-live .sports-touch-choices {
+    pointer-events: none;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+}
+.football-live .fb-team {
+    border-top: .25em solid var(--team);
+    padding-top: .45em;
+    color: #c7ebff;
+    text-transform: uppercase;
+    letter-spacing: .035em;
+}
+.football-live .fb-team b {
+    display: block;
+    color: #fff;
+    font: 900 clamp(26px,min(11vw,6.5vh),54px)/1.15 "Arial Black",Arial,sans-serif;
+}
 </style>
 </head>
 <body>
 <div id="game"></div>
+<template id="football-live-bands">
+    <div class="sports-portrait football-live" aria-hidden="true">
+        <header>
+            <h2></h2>
+            <strong>Benny’s Football</strong>
+            <p></p>
+        </header>
+        <div class="sports-touch-choices">
+            <div class="fb-team"><span></span><b></b></div>
+            <div class="fb-team"><span></span><b></b></div>
+        </div>
+    </div>
+</template>
 
 <!-- ── Colorblind palette-shift SVG filters ───────────────────────────────
      Applied as CSS filter to the Phaser canvas by applyColorblindFilter().
@@ -93,6 +124,7 @@ canvas { display: block; transition: filter 0.25s; }
 <script src="js/game.js?v=2026.12.23.1"></script>
 <link rel="stylesheet" href="/bennyshub/shared/sports-portrait.css?v=2026.12.22.1">
 <script src="/bennyshub/shared/sports-portrait.js?v=2026.12.22.1"></script>
+<script src="js/portrait.js?v=20261223bands"></script>
 
 <script>
 window.addEventListener('load', () => {
@@ -138,6 +170,7 @@ window.addEventListener('load', () => {
         scene: [TitleScene, SettingsScene, InstructionsScene, ColorSelectScene, SeasonScene, GameScene, ResultScene]
     };
     window.__footballGame = new Phaser.Game(config);
+    footballLiveBands(window.__footballGame);
 });
 </script>
 </body>
