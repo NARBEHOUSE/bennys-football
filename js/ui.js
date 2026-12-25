@@ -696,6 +696,18 @@ class PlayDiagram {
 // OS key-repeat is ignored, so holding a key never machine-guns the menu.
 // ═══════════════════════════════════════════════════════════════════════════════
 class ScanInput {
+    static tapPower() {
+        return !!window.NarbeSwitchInput?.tapEnabled?.();
+    }
+    static automaticAim() {
+        return ScanInput.tapPower() && !window.NarbeShot?.incremental();
+    }
+    static chargeHint() {
+        if (window.NarbeShot?.incremental()) return 'Choose Charge, adjust power in steps, then choose Throw or Kick.';
+        return ScanInput.tapPower()
+            ? 'Press ' + window.NarbeSwitchInput.label('select') + ' to charge. Press again to throw or kick.'
+            : 'Hold to charge throw and kick power.';
+    }
     /**
      * @param {Phaser.Scene} scene
      * @param {object} h handlers: forward, backward, select, escape,
@@ -704,6 +716,44 @@ class ScanInput {
     constructor(scene, h) {
         this.scene = scene;
         this.h = h || {};
+        if (this.h.tapCharge && window.NarbeSwitchInput?.desktop) {
+            // The Hub owns key remaps, sensitivity and the activation edge.
+            // Keep the receiver scan. Aim and power have a separate Pause choice.
+            const pilot = this.chargePilot = {
+                active: () => this._isCharge() && ScanInput.tapPower(),
+                identity: () => [scene.phase, scene.recIndex, scene.tapMeter].join(':')
+            };
+            window.NarbeGameTap = pilot;
+            this.shot = window.NarbeShot?.create({
+                active: () => pilot.active() && scene.phase !== 'receiver' &&
+                    (!(scene.charging || scene.kickCharging) || !!scene.tapMeter),
+                label: () => scene.tapMeter === 'charge' ? 'Throw' :
+                    scene.tapMeter === 'fgcharge' || easyThrowOn() ? 'Kick' : 'Charge',
+                pause: () => this.h.escape(),
+                speak: text => scene.audio.speak(text, true),
+                highlight(item, state, value) {
+                    const text = window.NarbeShot.cue(item, state, value);
+                    // Keep using the field's own instruction line.
+                    if (!scene.subTxt || (!text && !scene.shotCue)) return;
+                    scene.tweens.killTweensOf(scene.subTxt);
+                    scene.shotCue = text;
+                    scene.subTxt.setText(text).setAlpha(text ? 1 : 0);
+                },
+                directions: () => scene.phase === 'fgaim' ? ['Aim up', 'Aim down'] :
+                    scene.tapMeter ? ['Less power', 'More power'] : null,
+                adjust: delta => scene.adjustShot(delta)
+            });
+            this._tap = ({detail}) => {
+                if (window.NarbeGameTap !== pilot || !pilot.active()) return;
+                if (detail.code === 'Enter') this.h.tapCharge();
+                else if (scene.phase === 'receiver') this.h.forward();
+            };
+            this._cancelTap = () => { this.shot?.reset(); this.h.cancelTapCharge(); };
+            window.addEventListener('narbe-tap-action', this._tap);
+            window.addEventListener('narbe-input-cancelled', this._cancelTap, true);
+            window.addEventListener('pagehide', this._cancelTap);
+            window.NarbeScanManager.subscribe(this._cancelTap);
+        }
         this.longPress = 3000;   // hold SPACE this long → backward scanning
         this.s = {
             spaceDown: false, spaceTimer: null, backTimer: null, spaceLong: false,
@@ -722,11 +772,11 @@ class ScanInput {
         // If the window loses focus while Space is held the keyup never arrives,
         // leaving spaceDown=true and backTimer running forever. Reset everything
         // on blur or page-hide so the stuck-autoscan bug can't happen.
-        this._onBlur = () => this._clearSpaceState();
+        this._onBlur = () => { this._clearSpaceState(); this._cancelTap?.(); };
         window.addEventListener('blur', this._onBlur);
         // visibilitychange covers tab-switching and OS overlays that don't
         // always fire a blur event (e.g. Surface Pro adaptive-switch software).
-        this._onHidden = () => { if (document.visibilityState === 'hidden') this._clearSpaceState(); };
+        this._onHidden = () => { if (document.visibilityState === 'hidden') this._onBlur(); };
         document.addEventListener('visibilitychange', this._onHidden);
 
         // Phaser keyboard key used for physical cross-check in the backTimer.
@@ -858,6 +908,16 @@ class ScanInput {
     destroy() {
         if (this._destroyed) return;
         this._destroyed = true;
+        if (this.chargePilot) {
+            this.shot?.dispose();
+            this.shot = null;
+            if (window.NarbeGameTap === this.chargePilot) delete window.NarbeGameTap;
+            this._cancelTap();
+            window.removeEventListener('narbe-tap-action', this._tap);
+            window.removeEventListener('narbe-input-cancelled', this._cancelTap, true);
+            window.removeEventListener('pagehide', this._cancelTap);
+            window.NarbeScanManager.unsubscribe(this._cancelTap);
+        }
         window.removeEventListener('keydown', this._kd);
         window.removeEventListener('keyup', this._ku);
         window.removeEventListener('blur', this._onBlur);

@@ -319,6 +319,7 @@ class GameScene extends Phaser.Scene {
     // Passing / kicking charges use ENTER hold→release via the charge handlers.
     // During FG aim: SPACE tap reverses sweep direction; ENTER hold→release kicks.
     setupKeys() {
+        this.powerCycle = window.NarbeShot?.cycle();
         this.scanInput = new ScanInput(this, {
             forward: () => this.scanForward(),
             backward: () => this.scanBackward(),
@@ -326,16 +327,18 @@ class GameScene extends Phaser.Scene {
             escape: () => this.togglePause(),
             // Keyboard Enter: also active during receiver selection so hold-Enter
             // selects the current receiver and immediately starts the throw charge.
-            isChargePhase: () => this.phase === 'receiver' || this.phase === 'charge' || this.phase === 'fgcharge' || this.phase === 'fgaim',
+            isChargePhase: () => !this.paused && ['receiver','charge','fgcharge','fgaim'].includes(this.phase),
             // Pointer/touch: excludes receiver phase so pan gestures don't accidentally
             // start a throw. Touch receiver selection stays as-is (tap-to-cycle).
-            isPointerChargePhase: () => this.phase === 'charge' || this.phase === 'fgcharge' || this.phase === 'fgaim',
+            isPointerChargePhase: () => !this.paused && !this.tapMeter && ['charge','fgcharge','fgaim'].includes(this.phase),
+            tapCharge: () => this.tapCharge(),
+            cancelTapCharge: () => this.cancelTapCharge(),
             chargeStart: () => this.chargeStart(),
             chargeRelease: () => this.chargeRelease(),
             // During a field-goal aim: hold SPACE to sweep, each new press
             // flips direction (matching P3GL). Release stops the sweep.
-            isAimPhase: () => this.phase === 'fgaim',
-            aimStart: () => { this.aimDir *= -1; this._aimHeld = true; },
+            isAimPhase: () => !this.paused && this.phase === 'fgaim',
+            aimStart: () => { this.aimDir = -this.aimDir || 1; this._aimHeld = true; },
             aimStop: () => { this._aimHeld = false; }
         });
     }
@@ -365,6 +368,50 @@ class GameScene extends Phaser.Scene {
         }
     }
 
+    // A tap charge runs between two distinct Select actions. A pointer
+    // or a native hold that started the meter retains its own release.
+    tapCharge() {
+        this.scanInput.shot?.reset();
+        if (this.tapMeter === this.phase) {
+            this.tapMeter = null;
+            this.chargeRelease();
+            return;
+        }
+        if (this.charging || this.kickCharging) return;
+        this.chargeStart();
+        if (this.phase === 'charge' || this.phase === 'fgcharge') {
+            this.powerCycle?.reset();
+            this.tapMeter = this.phase;
+            this.audio.speak(window.NarbeShot?.incremental() ? 'Power zero. Adjust power in steps.' :
+                'Press again to ' + (this.phase === 'charge' ? 'throw.' : 'kick.'), true);
+        }
+    }
+
+    adjustShot(delta) {
+        if (this.phase === 'fgaim') {
+            this.aimValue = Phaser.Math.Clamp(Math.round(this.aimValue * 20 + delta) / 20, -1, 1);
+            const y = Math.round(100 * this.aimValue);
+            return y === 0 ? 'Center' : Math.abs(y) + ' percent ' + (y < 0 ? 'up' : 'down');
+        }
+        const key = this.tapMeter === 'charge' ? 'power' : 'kickPower';
+        this[key] = Phaser.Math.Clamp(this[key] + 5 * delta, 0, 100);
+        return this[key] + ' percent power';
+    }
+
+    stepPower(power, rate, seconds) {
+        if (this.tapMeter && this.powerCycle) {
+            return this.scanInput.shot.frozen() ? power : this.powerCycle.advance(power, 100, rate * seconds, seconds);
+        }
+        return Math.min(100, power + rate * seconds);
+    }
+
+    cancelTapCharge() {
+        if (!this.tapMeter) return;
+        if (this.tapMeter === 'charge') { this.charging = false; this.power = 0; }
+        else { this.kickCharging = false; this.kickPower = 0; }
+        this.tapMeter = null;
+    }
+
     // ENTER hold begins a charge; ENTER release fires it.
     // For a field goal we mirror the basketball shooter: a single ENTER hold
     // locks the aim AND starts the power charge in one motion; release kicks.
@@ -388,7 +435,8 @@ class GameScene extends Phaser.Scene {
                 this.aimValue = Phaser.Math.Clamp((ptr.y - FIELD.MID_Y) / spread, -1, 1);
                 this.aimDir = 0;
             }
-            this.lockAim(); this.startKickCharge();
+            this.lockAim();
+            if (this.phase === 'fgcharge') this.startKickCharge();
         }
         else if (this.phase === 'fgcharge') this.startKickCharge();
     }
@@ -1869,7 +1917,8 @@ class GameScene extends Phaser.Scene {
     }
 
     receiverNext(fromTimer) {
-        if (this.phase !== 'receiver') return;
+        if (this.paused || this.phase !== 'receiver') return;
+        if (fromTimer && ScanInput.tapPower() && !window.NarbeSwitchInput.isNeutral()) return;
         this.recIndex = (this.recIndex + 1) % this.receivers.length;
         this.audio.play('scan');
         this.announceReceiver();
@@ -2001,7 +2050,7 @@ class GameScene extends Phaser.Scene {
         // the throw will actually use (the route endpoint) keeps it consistent
         // with the facing playPlayerAction sets a moment later.
         this.facePlayer(this.offense[0], this.target);
-        this.power = 0; this.charging = false; this.passCuePlayed = false; this.passOverPlayed = false;
+        this.power = 0; this.charging = false; this.passCuePlayed = false;
         // Accessibility: "Easy Throw" mode skips the charge entirely and throws
         // at ideal power so the player only needs to pick a receiver, not hold.
         if (easyThrowOn()) {
@@ -2037,7 +2086,6 @@ class GameScene extends Phaser.Scene {
         this.charging = true;
         this.power = 0;
         this.passCuePlayed = false;
-        this.passOverPlayed = false;
         this.audio.play('charge');
     }
 
@@ -2258,6 +2306,9 @@ class GameScene extends Phaser.Scene {
         // Start the aim off to one side so you sweep it onto the target.
         this.aimValue = Math.random() < 0.5 ? -0.9 : 0.9;
         this.aimDir = this.aimValue > 0 ? -1 : 1;
+        if (window.NarbeShot?.incremental()) this.audio.speak('Adjust the aim up or down until the line turns green.');
+        else if (ScanInput.automaticAim()) this.audio.speak('Aim sweeps automatically. Press ' +
+            (window.NarbeSwitchInput?.label?.('select') || 'Enter') + ' on green.');
         this._aimDing = false;
         this._onTarget = false;
         this.audio.play('whistle');
@@ -2280,7 +2331,9 @@ class GameScene extends Phaser.Scene {
             // Map pointer Y to aimValue: centre of field = 0, top = -1, bottom = +1.
             const raw = (ptr.y - FIELD.MID_Y) / spread;
             this.aimValue = Phaser.Math.Clamp(raw, -1, 1);
-            this.aimDir = 0; // moving manually — stop the auto-sweep
+            // Clicking still locks the pointer position. Incidental mouse
+            // motion must not leave a one-switch kicker without an aim sweep.
+            if (!ScanInput.automaticAim()) this.aimDir = 0;
         };
         this._fgClickHandler = (ptr) => {
             if (this.phase !== 'fgaim') return;
@@ -3259,6 +3312,7 @@ class GameScene extends Phaser.Scene {
     togglePause() {
         if (this.phase === 'gameover') return;
         if (this.paused) { this.closePause(); return; }
+        this.cancelTapCharge();
         this.paused = true;
         if(this.playMenu){this.playMenu._stopTimer();this.playMenu.index=-1;this.playMenu._draw();} // Pause owns focus; the controller retains the tactical choice for Continue.
         this.tweens.pauseAll();
@@ -3295,7 +3349,7 @@ class GameScene extends Phaser.Scene {
                 { label: `Auto Scan: ${autoScan ? 'ON' : 'OFF'}`,    value: 'autoscan' },
                 { label: `Scan Speed: ${scanSec}s`,                   value: 'scanspeed' },
                 { label: `Easy Throw: ${easy ? 'ON' : 'OFF'}`,       value: 'easythrow',
-                  hint: easy ? 'no charge needed — pick receiver and it throws' : 'hold to charge throw & kick power' },
+                  hint: easy ? 'no charge needed — pick receiver and it throws' : ScanInput.chargeHint() },
                 { label: `Colorblind: ${cbLabel}`,                    value: 'colorblind',
                   hint: 'cycles Normal → Deuteranopia → Protanopia → Tritanopia' },
                 { label: 'Back', value: 'back' }
@@ -3345,7 +3399,7 @@ class GameScene extends Phaser.Scene {
         } else if (value === 'autoscan') {
             if (nm && typeof nm.setAutoScan === 'function') {
                 const cur = nm.getSettings().autoScan;
-                nm.setAutoScan(!cur);
+                if (nm.setAutoScan(!cur, { list:this.pauseMenu, index:idx, refresh:()=>this.showPauseMenu(idx) })) return;
                 a.speak(!cur ? 'Auto scan on.' : 'Auto scan off.', true);
             }
             this.showPauseMenu(idx);
@@ -3536,15 +3590,12 @@ class GameScene extends Phaser.Scene {
                 // Slow the charge dramatically inside the green window so players
                 // with limited mobility have 4-5 seconds to release in time.
                 const rate = inWindow ? 5 : 19;
-                this.power = Math.min(100, this.power + (delta / 1000) * rate);
+                this.power = this.stepPower(this.power, rate, delta / 1000);
                 // Play cue sound the moment power enters the green window.
-                if (!this.passCuePlayed && this.power >= ideal - 14) {
-                    this.passCuePlayed = true;
-                    this.audio.play('cue');
-                } else if (this.passCuePlayed && !this.passOverPlayed && this.power > ideal + 14) {
-                    this.passOverPlayed = true;
-                }
-                if (this.power >= 100) this.releaseCharge();
+                const onTarget = Math.abs(this.power - ideal) <= 14;
+                if (onTarget && !this.passCuePlayed) this.audio.play('cue');
+                this.passCuePlayed = onTarget;
+                if (this.power >= 100 && !this.tapMeter) this.releaseCharge();
             }
             // Growing beam from QB toward selected receiver.
             // Ease-out curve: starts fast, decelerates visually as it nears the target.
@@ -3573,9 +3624,7 @@ class GameScene extends Phaser.Scene {
             }
             this.meterGfx.clear();
         } else if (this.phase === 'fgaim') {
-            // Hold SPACE to sweep the reticle; each new SPACE press flips direction.
-            // Release stops movement. HOLD ENTER to charge and kick.
-            if (this._aimHeld) {
+            if (this._aimHeld || (ScanInput.automaticAim() && !this.scanInput.shot?.frozen())) {
                 // 0.7× multiplier makes the sweep ~30% slower for both manual and auto-scan.
                 const spd = Phaser.Math.Clamp(1500 / this.scanInterval(), 0.3, 0.7) * 0.7;
                 this.aimValue += this.aimDir * (delta / 1000) * spd;
@@ -3600,12 +3649,13 @@ class GameScene extends Phaser.Scene {
                 const inZone = this.kickPower >= ideal * 0.9;
                 // Slow the charge when in the sweet zone (same ~4-5s window as pass).
                 const rate = inZone ? 7 : 40;
-                this.kickPower = Math.min(100, this.kickPower + (delta / 1000) * rate);
+                this.kickPower = this.stepPower(this.kickPower, rate, delta / 1000);
+                if (this.kickPower < ideal * 0.9) this.kickCuePlayed = false;
                 if (!this.kickCuePlayed && this.kickPower >= ideal * 0.9) {
                     this.kickCuePlayed = true;
                     this.audio.play('cue');
                 }
-                if (this.kickPower >= 100) this.releaseKickCharge();
+                if (this.kickPower >= 100 && !this.tapMeter) this.releaseKickCharge();
             }
             // Growing kick beam from ball toward the goal posts.
             {
@@ -3754,7 +3804,7 @@ class ResultScene extends Phaser.Scene {
         // For season games: auto-return to the standings after 6 s.
         // The player can tap or press ENTER to skip the wait.
         if (d.isSeason) {
-            const skipTxt = this.add.text(W / 2, H - 32, 'Returning to standings…  (press ENTER to skip)', {
+            const skipTxt = this.add.text(W / 2, H - 32, 'Returning to standings…  (press ' + (window.NarbeSwitchInput?.label?.('select') || 'Enter') + ' to skip)', {
                 fontSize: '15px', fontFamily: 'Arial', color: '#888888'
             }).setOrigin(0.5);
             this.tweens.add({ targets: skipTxt, alpha: 0.25, duration: 600, yoyo: true, repeat: -1 });
@@ -3819,7 +3869,7 @@ class ResultScene extends Phaser.Scene {
             }).setOrigin(0.5);
         }
 
-        const skipTxt = this.add.text(W / 2, H - 28, 'Press ENTER or tap to continue', {
+        const skipTxt = this.add.text(W / 2, H - 28, 'Press ' + (window.NarbeSwitchInput?.label?.('select') || 'Enter') + ' or tap to continue', {
             fontSize: '15px', fontFamily: 'Arial', color: '#888888'
         }).setOrigin(0.5);
         this.tweens.add({ targets: skipTxt, alpha: 0.2, duration: 700, yoyo: true, repeat: -1 });

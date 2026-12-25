@@ -122,7 +122,7 @@ class SettingsScene extends Phaser.Scene {
             { label: `Auto Scan: ${autoScan ? 'ON' : 'OFF'}`,  value: 'autoscan' },
             { label: `Scan Speed: ${scanSec}s`,                  value: 'scanspeed' },
             { label: `Easy Throw: ${easyThrow ? 'ON' : 'OFF'}`, value: 'easythrow',
-              hint: easyThrow ? 'no charge needed — pick receiver and it throws' : 'hold to charge throw & kick power' },
+              hint: easyThrow ? 'no charge needed — pick receiver and it throws' : ScanInput.chargeHint() },
             { label: `Colorblind: ${cbLabel}`,                   value: 'colorblind',
               hint: 'cycles through Normal, Deuteranopia, Protanopia, Tritanopia' }
         ];
@@ -166,7 +166,7 @@ class SettingsScene extends Phaser.Scene {
         } else if (value === 'autoscan') {
             if (nm && typeof nm.setAutoScan === 'function') {
                 const cur = nm.getSettings().autoScan;
-                nm.setAutoScan(!cur);
+                if (nm.setAutoScan(!cur, { list:this.menu, index:idx, refresh:()=>this._buildMenu(idx) })) return;
                 a.speak(!cur ? 'Auto scan on.' : 'Auto scan off.', true);
             }
             this._buildMenu(idx);
@@ -186,7 +186,7 @@ class SettingsScene extends Phaser.Scene {
         } else if (value === 'easythrow') {
             const on = !easyThrowOn();
             setEasyThrow(on);
-            a.speak(on ? 'Easy Throw on. Pick receiver and it throws automatically.' : 'Easy Throw off. Hold to charge your throw.', true);
+            a.speak(on ? 'Easy Throw on. Pick receiver and it throws automatically.' : 'Easy Throw off. ' + ScanInput.chargeHint(), true);
             this._buildMenu(idx);
         } else if (value === 'colorblind') {
             const ids = COLORBLIND_MODES.map(m => m.id);
@@ -262,8 +262,9 @@ class ColorSelectScene extends Phaser.Scene {
             onSelect: () => this.start()
         });
 
+        const controls = window.NarbeSwitchInput.hints();
         this.add.text(W / 2, H - 28,
-            '◀ ▶ or SPACE = change colour   ·   ENTER / click = start', {
+            (controls.auto ? 'Auto Scan' : '◀ ▶ or ' + controls.scan + ' = change colour') + '   ·   ' + controls.select + ' / click = start', {
             fontSize: '15px', fontFamily: 'Arial', color: '#9ccc9c'
         }).setOrigin(0.5);
 
@@ -557,15 +558,31 @@ class SeasonScene extends Phaser.Scene {
 class InstructionsScene extends Phaser.Scene {
     constructor() { super({ key: 'InstructionsScene' }); }
 
+    controls() {
+        const button = role => window.NarbeSwitchInput?.label?.(role) || (role === 'scan' ? 'Space' : 'Enter');
+        const scan = button('scan'), select = button('select');
+        const power = ScanInput.tapPower()
+            ? ScanInput.chargeHint() + ' With a mouse or touch, hold and release.'
+            : 'Hold ' + select + ' or press and hold the screen. Release to throw or kick.';
+        return {
+            keys: scan + ' scans. ' + select + ' selects. ' + power,
+            run: 'Pick a running play. Your runner follows the play automatically.',
+            pass: 'Pick a route and a receiver. Throw when the line turns green and the tone plays.',
+            kick: window.NarbeShot?.incremental() ? 'Choose Aim up or Aim down. Use ' + select + ' to move one step. Lock the aim on green.'
+                : ScanInput.automaticAim()
+                ? 'The kick aim sweeps automatically. Use ' + select + ' when the line turns green.'
+                : 'Tap to aim, or sweep with ' + scan + '. Kick when the line turns green. Punts are on fourth down only.'
+        };
+    }
+
     create() {
         this.audio = audioSys();
+        const controls = this.controls();
         const sections = [];
         sections.push(['GOAL',
             'Score more points than the CPU before time runs out. ' +
             'You play offense and defense on every drive across 4 quarters.']);
-        sections.push(['RUNNING THE BALL',
-            'Select Run, then hold ENTER (or tap-and-hold) to charge power. ' +
-            'Release when the meter is high — more power means more yards.']);
+        sections.push(['RUNNING THE BALL', controls.run]);
         sections.push(['DOWNS',
             'You get 4 downs to gain 10 yards for a first down. ' +
             'Fail on 4th down and the other team takes over at that spot.']);
@@ -574,16 +591,9 @@ class InstructionsScene extends Phaser.Scene {
             'Field Goal = 3 pts.  Safety = 2 pts for the other team.']);
 
         // ── Right column ─────────────────────────────────────────────────────
-        sections.push(['CONTROLS',
-            'SPACE or click/tap to scan through options. ' +
-            'ENTER or click/tap to select. Hold ENTER (or tap-and-hold / click-and-hold) to charge power, then release to throw or kick.']);
-        sections.push(['PASSING',
-            'Pick a route, then a receiver. Hold ENTER (or tap-and-hold) to charge the throw, ' +
-            'then release. On touchscreen, tap the spot you want to aim for.']);
-        sections.push(['FIELD GOALS & PUNTS',
-            'Tap the screen where you want to aim (or sweep with SPACE). ' +
-            'Hold ENTER (or tap-and-hold) to charge kick power, then release. ' +
-            'Punt option appears on 4th down only.']);
+        sections.push(['CONTROLS', controls.keys]);
+        sections.push(['PASSING', controls.pass]);
+        sections.push(['FIELD GOALS & PUNTS', controls.kick]);
         sections.push(['EASY THROW TIP',
             'Turn on Easy Throw in Settings to skip charge — ' +
             'just pick a receiver and it throws at ideal power automatically.']);
@@ -611,13 +621,11 @@ class InstructionsScene extends Phaser.Scene {
     }
 
     _speak() {
+        const controls = this.controls();
         const lines = [
             "How to Play Benny's Football.",
             "Goal: Score more points than the CPU before time runs out.",
-            "Controls: Press SPACE or click or tap to scan. ENTER, or click-and-hold, or tap-and-hold to charge power, then release to throw or kick.",
-            "Running: Select Run, then hold ENTER or tap-and-hold to charge. Release for yards.",
-            "Passing: Pick a route and a receiver. Hold ENTER or tap-and-hold to charge, then release. On touchscreen, tap where you want to aim.",
-            "Field Goals: Tap where you want to aim, or sweep with SPACE. Hold ENTER or tap-and-hold to charge kick power, then release. Punts are on 4th down only.",
+            controls.keys, controls.run, controls.pass, controls.kick,
             "Downs: 4 downs to gain 10 yards. Fail on 4th and the other team takes over.",
             "Scoring: Touchdown is 6 points plus an extra point kick. Field Goal is 3 points.",
             "Tip: Enable Easy Throw in Settings to skip charging."
